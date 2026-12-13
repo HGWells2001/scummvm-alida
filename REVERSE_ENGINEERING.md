@@ -1,0 +1,38 @@
+# Appunti sul formato della versione DVD Windows
+
+## Struttura dei file
+
+L'inventario ricorsivo include i file con attributo nascosto. Il campione comprende 6.213 file per circa 4,33 GiB. La radice contiene installatori, `Alida Game` e `Alida V`. L'eseguibile è `Alida Game/Alida.exe`. `Alida Game/M` contiene risorse comuni, inclusi i sottotitoli come JPEG. `Alida V` contiene le risorse degli ambienti e gli extra. I 45 `Thumbs.db` hanno l'intestazione OLE Compound File. I due `FINDER.DAT` hanno record con nomi dei file e rimangono da interpretare. Le 72 voci con estensione MOV nella cartella `RESOURCE.FRK` hanno lunghezza zero in questa copia.
+
+La tecnologia è MetaCard 2.4, distribuita in un proiettore Revolution per Windows. Le evidenze locali includono la stringa di versione nello stack accodato e il percorso PDB del runtime nel record CodeView. L'eseguibile contiene riferimenti a QuickTime e QuickTime VR. Nessuna traccia panoramica QuickTime VR è comparsa nelle tabelle `hdlr` analizzate. La presenza dei riferimenti nel runtime non determina la tecnica di navigazione del gioco.
+
+## Proiettore e stack
+
+| Offset del campione | Osservazione |
+| --- | --- |
+| `0x181000` | Fine dei dati delle sezioni PE32 x86. Inizia il record CodeView NB10 seguito dallo stack. |
+| `0x181045` | Intestazione dello stack MetaCard 2.4. Area di intestazione di 255 byte. |
+| `0x181144` | Charset, tipo standalone e campo stringa legacy. Segue il tag stack non cifrato `0x03`. |
+| `0x181149` | ID radice in big-endian, nome a lunghezza prefissata e flag del record oggetto. Seguono font, colori e rettangolo 640 × 440. |
+| `0x18117c` | Insieme di proprietà senza nome. Il conteggio è zero per questa radice. |
+| `0x181180` | Lunghezza big-endian dello script lungo, incluso il terminatore NUL. |
+| `0x181184` | Primo byte dello script della radice. L'indice trova 76 handler `on`. |
+| `0x19e869` | Fine del record comune della radice. Seguono campi stack, tabella font e tre insiemi di proprietà con nome. |
+| `0x19ebdc` | Primo record card. Tag `0x04` e ID 1002. Il suo script contiene un handler `openCard`. |
+
+I record oggetto usano campi condizionali. I nomi legacy hanno una lunghezza a 16 bit big-endian, incluso il terminatore quando non vuoti. Gli script lunghi usano una lunghezza a 32 bit. Le proprietà legacy iniziano con conteggio e flag a 32 bit, chiavi con prefisso a 8 bit e valori con prefisso a 16 o 32 bit. I riferimenti agli oggetti e gli stati di salvataggio rimangono da ricostruire. La ricognizione ha usato il formato documentato dal runtime pubblico come riscontro e ha verificato gli offset sui byte della copia locale. [Sorgenti LiveCode di riferimento](https://github.com/livecode/livecode/tree/4606a10ea10b16d5071d0f9f263ccdd7ede8b31d/engine/src)
+
+## Risorse multimediali
+
+Eseguire `python devtools/alida/inspect_media.py "D:\Giochi scumm\alida"` dalla radice del fork. Lo strumento apre in sola lettura ogni file MOV e AIF e riporta il contenitore effettivo, i tipi di traccia e i codec. JPEG e PNG sono contati separatamente.
+
+| Tipo | Conteggio o formato |
+| --- | --- |
+| QuickTime | 1.196 MOV e 19 file con estensione AIF |
+| Tracce video QuickTime | 179 SVQ1, 460 Cinepak, 344 JPEG, 178 RPZA |
+| Tracce audio QuickTime | 776 IMA4 e 18 PCM big-endian `twos` |
+| Tracce di timecode | 18 `tmcd` |
+| Contenitori IFF | 96 AIFF-C IMA4 e 32 AIFF PCM |
+| Immagini | 4.697 JPEG, 38 PNG e 2 GIF |
+
+Il motore riutilizza i decoder ScummVM per QuickTime, AIFF, JPEG e PNG. La riproduzione integrata nel flusso delle card e la sincronizzazione restano da implementare.

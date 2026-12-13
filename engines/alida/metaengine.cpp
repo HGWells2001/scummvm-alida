@@ -1,0 +1,81 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "alida/media.h"
+#include "alida/projector.h"
+#include "alida/script.h"
+#include "base/plugins.h"
+#include "common/config-manager.h"
+#include "common/debug.h"
+#include "common/fs.h"
+#include "common/ptr.h"
+#include "common/stream.h"
+#include "common/textconsole.h"
+#include "engines/advancedDetector.h"
+#include "engines/engine.h"
+
+namespace Alida {
+
+class AlidaEngine : public Engine {
+public:
+	explicit AlidaEngine(OSystem *system) : Engine(system) {}
+
+	Common::Error run() override {
+		const Common::FSNode root(ConfMan.getPath("path"));
+		const Common::FSNode exe = root.getChild("Alida Game").getChild("Alida.exe");
+		Common::ScopedPtr<Common::SeekableReadStream> stream(exe.createReadStream());
+		StackHeader stack;
+		if (!stream || !readProjector(*stream, stack)) {
+			warning("Alida: could not read the MetaCard projector in Alida.exe");
+			return Common::Error(Common::kReadingFailed, "Could not read the MetaCard projector in Alida.exe");
+		}
+
+		Common::Array<Handler> handlers;
+		if (!indexHandlers(stack.script, handlers)) {
+			warning("Alida: could not index the root MetaCard script (%u bytes)", stack.script.size());
+			return Common::Error(Common::kReadingFailed, "Could not index the root MetaCard script");
+		}
+
+		debug(1, "Alida: projector stack %u at %lld, %dx%d, %u script bytes, %u handlers",
+		      stack.id, (long long)stack.offset, stack.bounds.width(), stack.bounds.height(), stack.script.size(), handlers.size());
+		if (debugChannelSet(-1, kDebugVerifyData))
+			return verifyMedia(root) ? Common::kNoError : Common::kReadingFailed;
+
+		return Common::Error(Common::kUnsupportedGameidError, "The Alida engine does not yet execute MetaCard scripts");
+	}
+};
+
+class AlidaMetaEngine : public AdvancedMetaEngine<ADGameDescription> {
+public:
+	const char *getName() const override { return "alida"; }
+
+	Common::Error createInstance(OSystem *system, Engine **engine, const ADGameDescription *description) const override {
+		*engine = new AlidaEngine(system);
+		return Common::kNoError;
+	}
+};
+
+} // namespace Alida
+
+#if PLUGIN_ENABLED_DYNAMIC(ALIDA)
+REGISTER_PLUGIN_DYNAMIC(ALIDA, PLUGIN_TYPE_ENGINE, Alida::AlidaMetaEngine);
+#else
+REGISTER_PLUGIN_STATIC(ALIDA, PLUGIN_TYPE_ENGINE, Alida::AlidaMetaEngine);
+#endif

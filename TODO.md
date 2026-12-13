@@ -1,0 +1,9 @@
+# Attività di Alida
+
+1. **Struttura dello stack.** Leggere interamente il record stack, le card, i gruppi, i controlli, le risorse incorporate e i sottostack. Conservare i riferimenti per ID e gli ordinamenti. Verificare i blocchi di proprietà e i record estesi sugli originali.
+2. **Runtime MetaCard.** Implementare analisi delle istruzioni, variabili, espressioni, condizioni, flusso di controllo, proprietà, temporizzazione e invio dei messaggi lungo la gerarchia di oggetti. Portare prima `preOpenStack`, `openStack` e `openCard` con i loro effetti osservati.
+3. **Presentazione e input.** Implementare composizione delle card, bitmap, effetti e transizioni, cursori, hit testing, eventi del mouse e tracce QuickTime. Stabilire come il programma originale realizza la rotazione della visuale. Verificare risoluzione e coordinate dei layer.
+4. **Media durante il gioco.** Abbinare gli script ai file, verificare durata, transizioni, loop, dissolvenze e sincronizzazione. Riprodurre dissolvenze, cue, dialoghi e sottotitoli. Le verifiche attuali coprono solo campioni iniziali e immagini statiche.
+5. **Interazioni e progressione.** Verificare ogni collegamento e meccanismo sul runtime, incluse condizioni iniziali, tentativi errati, sblocco, scene intermedie e finale.
+6. **Interfaccia e salvataggi.** Integrare menu del gioco, menu globale e slot. Serializzare le variabili e gli oggetti persistenti. Verificare almeno due stati intermedi di enigmi e il caricamento dal launcher.
+7. **Regressioni e rilascio.** Estendere CxxTest con fixture sintetiche e fare una partita completa dall'inizio al finale sui dati originali. Verificare integrità dell'installazione e confronto con Windows originale. Registrare la copertura effettiva nella documentazione. Valutare altre edizioni solo dopo averne misurato firme e differenze.

@@ -1,0 +1,2 @@
+# This file is included from the main "configure" script.
+add_engine alida "Alida" no "" "" "highres jpeg png" "svq1"

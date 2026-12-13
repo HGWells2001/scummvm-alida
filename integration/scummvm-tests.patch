@@ -1,0 +1,16 @@
+diff --git a/test/module.mk b/test/module.mk
+index 171ac91a6e5..f5cd974ffe7 100644
+--- a/test/module.mk
++++ b/test/module.mk
+@@ -40,6 +40,11 @@ endif
+ # libcommon needs libformats and libformats needs libcommon: so libcommon is put twice
+ TEST_LIBS +=	audio/libaudio.a math/libmath.a common/libcommon.a common/formats/libformats.a common/compression/libcompression.a common/libcommon.a image/libimage.a graphics/libgraphics.a
+ 
++ifeq ($(ENABLE_ALIDA), STATIC_PLUGIN)
++TESTS += $(srcdir)/test/engines/alida/*.h
++TEST_LIBS += engines/alida/projector.o engines/alida/script.o
++endif
++
+ ifeq ($(ENABLE_WINTERMUTE), STATIC_PLUGIN)
+ 	TESTS += $(srcdir)/test/engines/wintermute/*.h
+ 	TEST_LIBS += engines/wintermute/libwintermute.a
