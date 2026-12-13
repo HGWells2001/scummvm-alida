@@ -779,9 +779,13 @@ bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &v
 		Common::String number, items;
 		double index;
 		if (of == end || !evaluate(first + 1, of, number, depth + 1) ||
-		    !asNumber(number, index) || index < 1 || index > 1048576 ||
+		    !asNumber(number, index) || index < 0 || index > 1048576 ||
 		    index != (uint)index || !evaluate(of + 1, end, items, depth + 1))
 			return false;
+		if (index == 0) {
+			value.clear();
+			return true;
+		}
 		uint start = 0;
 		const char delimiter = _runtime._itemDelimiter[0];
 		for (uint i = 1; i < (uint)index; ++i) {

@@ -186,6 +186,20 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("result"), "second done");
 	}
 
+	void testItemZeroProducesAnEmptyChunk() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global result\n"
+			"put 0 into index\n"
+			"put item index of \"100,200\" into result\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT(runtime.global("result").empty());
+	}
+
 	void testSaveScriptFileSyntax() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);

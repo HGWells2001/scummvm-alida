@@ -175,4 +175,13 @@ $loaded = Invoke-ScummVM 'verify-launcher-load' @(
 if ($loaded -notmatch "Alida: launcher restored card 'seafortsFort1First' with selectors '21435'") {
     throw "Loading the Sea Forts slot at startup failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, the Sea Forts route, both save slots and launcher loading passed. Logs in $($run.FullName)."
+$prison = Invoke-ScummVM 'verify-fort-prison' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=2', $target
+) -TimeoutSeconds 60
+if ($prison -notmatch "Alida: launcher restored card 'seafortsFort1First' with selectors '21435'" -or
+    $prison -notmatch 'Alida: used the fort prison door handle' -or
+    $prison -notmatch "Alida: start player 'music' with 'mP6\.aif'" -or
+    $prison -notmatch 'Alida: received the first timed fort prison lamp flash') {
+    throw "The prison continuation or timed lamp message failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, both save slots, launcher loading and the timed prison lamp passed. Logs in $($run.FullName)."

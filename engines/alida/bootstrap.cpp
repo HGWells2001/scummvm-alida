@@ -225,6 +225,7 @@ public:
 	bool compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, uint &drawn, ScriptError &error);
 	bool play(Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
 private:
@@ -246,6 +247,7 @@ private:
 
 	static uint32 milliseconds(uint ticks);
 	bool dispatch(const Common::Array<uint> &path, StackPosition position, const Common::String &message);
+	bool controlPath(StackPosition position, int control, Common::Array<uint> &path);
 	bool deliverPending();
 	bool closeStack(const Common::String &target);
 	StackData *findStack(const Selector &selector) const;
@@ -401,13 +403,18 @@ bool BootstrapHost::sendMessage(uint script, const Common::String &target, const
 	StackPosition position = _messagePosition.stack ? _messagePosition : StackPosition{_currentStack, _currentCard};
 	Common::Array<uint> path;
 	if (target.equalsIgnoreCase("me")) {
-		path.push_back(script);
 		const ObjectHeader *sender = scriptObject(script);
-		if (sender == &position.stack->cards[position.card].object) {
-			uint stack;
-			if (!scriptId(position.stack->header.object, stack))
+		if (sender == &position.stack->header.object) {
+			path.push_back(script);
+		} else if (sender == &position.stack->cards[position.card].object) {
+			if (!controlPath(position, -1, path))
 				return false;
-			path.push_back(stack);
+		} else {
+			uint index = 0;
+			while (index < position.stack->controls.size() && &position.stack->controls[index].object != sender)
+				++index;
+			if (index == position.stack->controls.size() || !controlPath(position, index, path))
+				return false;
 		}
 	} else {
 		Selector selector;
@@ -1318,30 +1325,27 @@ bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableRea
 	return true;
 }
 
-bool BootstrapHost::pointerMessage(int control, const Common::String &message, ScriptError &error) {
-	Common::Array<uint> path;
+bool BootstrapHost::controlPath(StackPosition position, int control, Common::Array<uint> &path) {
 	while (control >= 0) {
-		const ControlRecord &record = _currentStack->controls[control];
+		const ControlRecord &record = position.stack->controls[control];
 		uint id;
-		if (!scriptId(record.object, id)) {
-			error = _eventError;
+		if (!scriptId(record.object, id))
 			return false;
-		}
 		path.push_back(id);
 		control = record.parentIndex;
 	}
-	uint id;
-	if (!scriptId(_currentStack->cards[_currentCard].object, id)) {
-		error = _eventError;
+	uint card, stack;
+	if (!scriptId(position.stack->cards[position.card].object, card) || !scriptId(position.stack->header.object, stack))
 		return false;
-	}
-	path.push_back(id);
-	if (!scriptId(_currentStack->header.object, id)) {
-		error = _eventError;
-		return false;
-	}
-	path.push_back(id);
-	if (!dispatch(path, {_currentStack, _currentCard}, message)) {
+	path.push_back(card);
+	path.push_back(stack);
+	return true;
+}
+
+bool BootstrapHost::pointerMessage(int control, const Common::String &message, ScriptError &error) {
+	const StackPosition position{_currentStack, _currentCard};
+	Common::Array<uint> path;
+	if (!controlPath(position, control, path) || !dispatch(path, position, message)) {
 		error = _eventError;
 		return false;
 	}
@@ -1745,6 +1749,41 @@ bool BootstrapHost::verifySeaForts(Graphics::ManagedSurface &frame, Common::Seek
 	return verifySaveRoundtrip(2, "seafortsFort1First", error);
 }
 
+bool BootstrapHost::verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (activeCard() != "seafortsFort1First") {
+		error.message = "The continuation needs the Sea Forts save";
+		return false;
+	}
+	_frame = &frame;
+	_displayProjector = &projector;
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	if (!followHotspots({"forwardRight", "forward"}, "seafortsTunnel3First", error) ||
+	    !followHotspots(Common::Array<Common::String>(6, "forward"), "fortPrisFirst", error) ||
+	    !followHotspots({"left", "forward", "forward", "right", "door"}, "fortPrisVDoorInteract", error))
+		return false;
+	if (!clickControl("handle", "mouseDown", error))
+		return false;
+	debug(1, "Alida: used the fort prison door handle");
+
+	if (!followHotspots({"step back left", "left", "forward", "right"}, "fortPrisFourth", error))
+		return false;
+	const uint32 deadline = _system.getMillis() + 2500;
+	while (_runtime.global("Lcycle") == "1" && int32(_system.getMillis() - deadline) < 0) {
+		if (!waitTicks(1) || !deliverPending()) {
+			error = _eventError;
+			return false;
+		}
+	}
+	if (_runtime.global("Lcycle") != "2") {
+		error.message = "The timed fort prison lamp did not flash";
+		return false;
+	}
+	debug(1, "Alida: received the first timed fort prison lamp flash");
+	return true;
+}
+
 void BootstrapHost::presentFrame() {
 	if (!_present)
 		return;
@@ -1933,8 +1972,13 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 		if (!static_cast<SaveGameSession &>(host).loadGame(*startupSave, error))
 			return MessageResult::Failed;
 		debug(1, "Alida: launcher restored card '%s' with selectors '%s'", host.activeCard().c_str(), host.selectors().c_str());
-		if (verifyOnly)
-			return MessageResult::Handled;
+		if (verifyOnly) {
+			if (!debugChannelSet(-1, kDebugVerifyRoute))
+				return MessageResult::Handled;
+			const Common::Rect bounds = host.stackBounds();
+			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
+			return host.verifyPrisonClues(frame, projectorData, error) ? MessageResult::Handled : MessageResult::Failed;
+		}
 	}
 
 	if (verifyOnly) {
