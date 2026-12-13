@@ -126,4 +126,6 @@ Il plettro usa 803 fotogrammi per ogni colpo. Nel ramo positivo il primo porta `
 
 Gli slot nativi recenti usano `ALIS` con versione e lunghezza, salvando lo stato dinamico MetaCard. La card e l’orientamento vengono ripristinati direttamente. I riferimenti dei messaggi differiti vengono ricostruiti dalle posizioni degli oggetti nel proiettore. I clock degli script e la riproduzione dei player partono dalle posizioni salvate. Le stringhe binarie hanno una lunghezza esplicita per conservare i byte nulli presenti nelle impostazioni. Gli slot precedenti mantengono il ripristino regionale tramite `sFileLoad`.
 
+I controlli del diario `LogbookOpen` richiamano `transPage R` e `transPage L` per lo scorrimento orizzontale. Il lettore mostra nove pagine. Il runtime usa maschere rettangolari anche per `iris open` di `transRocketDissolve`, riprendendo la geometria documentata dal sorgente discendente. [Implementazione di riferimento](https://github.com/livecode/livecode/blob/4606a10ea10b16d5071d0f9f263ccdd7ede8b31d/engine/src/stacke.cpp#L614)
+
 Il comando Bud è sulla card `underWalkContrllr interact`. Gli otto pulsanti aggiornano `rotoct1`–`rotoct8`; il comando principale accetta tutti e otto in posizione 2. Il filmato DVD `budUp F.mov` ha 1.061 fotogrammi. Lo script imposta `budUp=B` e torna a `underWalkContrllr`. Uno slot esatto conserva questo stato.

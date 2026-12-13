@@ -225,8 +225,8 @@ if ($slots -notmatch '(?m)^\s*4\s+Alida verification 4') {
     throw "The Jack save is missing from the launcher. See $($run.FullName)."
 }
 $jack = Invoke-ScummVM 'verify-jack-lift' @(
-    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=4', $target
-) -TimeoutSeconds 235
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute,verifyintro', '--save-slot=4', $target
+) -TimeoutSeconds 300
 if ($jack -notmatch "Alida: launcher restored card 'jackWalkFirst' with selectors '11113'" -or
     $jack -notmatch "Alida: Jack's northeast window received its original named card message and composed [1-9]\d* image or video layers" -or
     $jack -notmatch "Alida: player 'tempMovie' finished 'Buttes jacklift down 0 F\.mov' after 348 frames" -or
@@ -236,6 +236,9 @@ if ($jack -notmatch "Alida: launcher restored card 'jackWalkFirst' with selector
     $jack -notmatch 'Alida: set original hut 3 to planet 6 and turned its lamp on' -or
     $jack -notmatch 'Alida: set original hut 2 to planet 12 and turned its lamp on' -or
     $jack -notmatch 'Alida: set original hut 1 to planet 14 and turned its lamp on' -or
+    $jack -notmatch "Alida: completed visual effect 'wipe left'" -or
+    $jack -notmatch "Alida: completed visual effect 'wipe right'" -or
+    $jack -notmatch 'Alida: displayed all nine original Mangrove logbook pages and returned to the hut' -or
     $jack -notmatch 'Alida: set all four original Mangrove hut tables and composed [1-9]\d* image or video layers' -or
     $jack -notmatch "Alida: player 'tempMovie' finished 'Buttes jacklift up 1 F\.mov' after 348 frames" -or
     $jack -notmatch "Alida: saved and restored 'jackWalkFirst' with the original scripts") {

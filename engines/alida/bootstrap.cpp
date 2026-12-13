@@ -360,6 +360,7 @@ private:
 	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
 	bool enterFlyerCode(const char *state, const char *solution, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
+	bool verifyLogbook(ScriptError &error);
 	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error, bool legacy = true);
 	bool canSaveGame() const override;
 	bool canLoadGame() const override;
@@ -3297,6 +3298,35 @@ bool BootstrapHost::verifyJackAndLift(Graphics::ManagedSurface &frame, Common::S
 	return verifyMangroveTables(frame, projector, error);
 }
 
+bool BootstrapHost::verifyLogbook(ScriptError &error) {
+	if (!followHotspots({"right", "right", "toJunoTable", "logbook"}, "hut3LogbookInteract", error) ||
+	    !clickControl("logbook", "mouseDown", error))
+		return false;
+	if (activeCard() != "LogbookOpen" || _runtime.global("logbook") != "1") {
+		error.message = "The original logbook did not open on its first page";
+		return false;
+	}
+	for (uint page = 2; page <= 9; ++page) {
+		if (!clickControl("pageForward", "mouseDown", error))
+			return false;
+		if (_runtime.global("logbook") != Common::String::format("%u", page)) {
+			error.message = Common::String::format("The original logbook did not open page %u", page);
+			return false;
+		}
+	}
+	if (!clickControl("pageForward", "mouseDown", error) ||
+	    !clickControl("pageBack", "mouseDown", error))
+		return false;
+	if (_runtime.global("logbook") != "8") {
+		error.message = "The original logbook did not turn back from its last page";
+		return false;
+	}
+	if (!followHotspots({"step back", "step back left", "right"}, "hut3Entry", error))
+		return false;
+	debug(1, "Alida: displayed all nine original Mangrove logbook pages and returned to the hut");
+	return true;
+}
+
 bool BootstrapHost::verifyMangroveTables(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	struct Table {
 		uint hut;
@@ -3312,7 +3342,11 @@ bool BootstrapHost::verifyMangroveTables(Graphics::ManagedSurface &frame, Common
 	};
 	for (const Table &table : tables) {
 		const Common::String hut = Common::String::format("hut%u", table.hut);
-		if (!followHotspots({"left", "doorHandle", "left", "toSunTable"}, (hut + "SunTableClosed").c_str(), error) ||
+		if (!followHotspots({"left", "doorHandle"}, (hut + "Entry").c_str(), error))
+			return false;
+		if (!(table.hut == 3 ? verifyLogbook(error) : clickControl("left", "mouseUp", error)))
+			return false;
+		if (!followHotspots({"toSunTable"}, (hut + "SunTableClosed").c_str(), error) ||
 		    !followHotspots({"frontButton"}, (hut + "SunTableOpen").c_str(), error) ||
 		    !clickControl(Common::String("planet ") + table.planet, "mouseUp", error) ||
 		    !clickControl("sun switch", "mouseDown", error))
@@ -3453,6 +3487,9 @@ bool BootstrapHost::playVisualEffect(const Common::String &command) {
 
 	const Common::Rect bounds(_frame->w, _frame->h);
 	const bool dissolve = effect == "dissolve";
+	const bool iris = effect == "iris open";
+	const bool wipeLeft = effect == "wipe left";
+	const bool wipeRight = effect == "wipe right";
 	Common::Point push;
 	if (effect == "push left")
 		push.x = -bounds.width();
@@ -3462,7 +3499,7 @@ bool BootstrapHost::playVisualEffect(const Common::String &command) {
 		push.y = -bounds.height();
 	else if (effect == "push down")
 		push.y = bounds.height();
-	else if (!dissolve)
+	else if (!dissolve && !iris && !wipeLeft && !wipeRight)
 		return refreshFrame(_eventError);
 
 	Graphics::ManagedSurface before(bounds.width(), bounds.height(), _frame->format);
@@ -3481,6 +3518,18 @@ bool BootstrapHost::playVisualEffect(const Common::String &command) {
 		if (dissolve) {
 			_frame->blitFrom(before);
 			_frame->transBlitFrom(after, uint32(-1), false, elapsed * 255 / duration);
+		} else if (iris || wipeLeft || wipeRight) {
+			_frame->blitFrom(before);
+			const int width = bounds.width() * elapsed / duration;
+			Common::Rect reveal(width, bounds.height());
+			if (iris) {
+				reveal.bottom = bounds.height() * elapsed / duration;
+				reveal.translate((bounds.width() - width) / 2, (bounds.height() - reveal.height()) / 2);
+			} else if (wipeLeft) {
+				reveal.translate(bounds.width() - width, 0);
+			}
+			if (!reveal.isEmpty())
+				_frame->blitFrom(after, reveal, reveal);
 		} else {
 			const Common::Point offset(push.x * int(elapsed) / int(duration), push.y * int(elapsed) / int(duration));
 			_frame->blitFrom(before, offset);

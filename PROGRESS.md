@@ -54,6 +54,8 @@ Il nuovo formato degli slot salva la card, l’orientamento, lo stato degli scri
 
 Una diramazione dalla paletta attraversa la scala di Philip fino al comando Bud. La prova verifica il rifiuto della configurazione iniziale, regola gli otto comandi, vede tutti i 1.061 fotogrammi del sollevamento e ripristina la scena in uno slot esatto.
 
+Una prova nelle Mangrovie apre il diario di Juno, visita tutte le nove pagine, torna indietro dalla nona e rientra nella capanna. Il motore compone le transizioni in entrambe le direzioni e la partita prosegue con tutti e quattro i tavoli.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
