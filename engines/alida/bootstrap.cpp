@@ -252,6 +252,8 @@ private:
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
 	const ObjectHeader *scriptObject(uint script) const;
 	bool refreshFrame(ScriptError &error);
+	bool playVisualEffect(const Common::String &command);
+	void presentFrame();
 	PlayerPlayback *playback(const ControlRecord &control) const;
 	bool drawPlayerFrame(Graphics::ManagedSurface &frame, const ControlRecord &control, bool playingOnly) const;
 	bool startPlayer(ControlRecord &control);
@@ -1019,9 +1021,8 @@ bool BootstrapHost::runCommand(uint script, const Common::String &name, const Co
 		return true;
 	}
 	if (name.equalsIgnoreCase("unlock") && arguments.size() == 2 && arguments[0].equalsIgnoreCase("screen")) {
-		_settings["visualEffect"] = arguments[1];
 		_settings["lockScreen"] = "false";
-		return true;
+		return playVisualEffect(arguments[1]);
 	}
 	if ((name.equalsIgnoreCase("lock") || name.equalsIgnoreCase("unlock")) &&
 	    arguments.size() == 1 && (arguments[0].equalsIgnoreCase("cursor") || arguments[0].equalsIgnoreCase("screen"))) {
@@ -1324,6 +1325,97 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: finished the carriage ride and composed %u image or video layers", drawn);
+	if (!clickControl("right", "mouseUp", error) || !clickControl("forward", "mouseUp", error))
+		return false;
+	if (activeCard() != "pioneerCarriageCarriage" || _runtime.global("spun") != "4") {
+		error.message = "The arrival hotspot did not leave the carriage";
+		return false;
+	}
+	if (!clickControl("left", "mouseUp", error) || !clickControl("forward", "mouseUp", error) ||
+	    !clickControl("forward", "mouseUp", error))
+		return false;
+	if (activeCard() != "P->CEntry") {
+		error.message = "The cave tunnel did not reach the Pioneer entry";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: reached the Pioneer entry and composed %u image or video layers", drawn);
+	return true;
+}
+
+void BootstrapHost::presentFrame() {
+	if (!_present)
+		return;
+	CursorMan.showMouse(!_settings.getValOrDefault("cursor").equalsIgnoreCase("none"));
+	_system.copyRectToScreen(_frame->getPixels(), _frame->pitch, 0, 0, _frame->w, _frame->h);
+	_system.updateScreen();
+}
+
+bool BootstrapHost::playVisualEffect(const Common::String &command) {
+	if (!_frame)
+		return true;
+
+	Common::String effect = command;
+	effect.toLowercase();
+	if (effect.hasPrefix("visual effect "))
+		effect = effect.substr(14);
+	static const struct {
+		const char *name;
+		uint divisor;
+	} speeds[] = {{" very slow", 1}, {" slow", 2}, {" normal", 3}, {" very fast", 5}, {" fast", 4}};
+	uint divisor = 3;
+	for (const auto &speed : speeds) {
+		if (effect.hasSuffix(speed.name)) {
+			effect = effect.substr(0, effect.size() - strlen(speed.name));
+			divisor = speed.divisor;
+			break;
+		}
+	}
+
+	const Common::Rect bounds(_frame->w, _frame->h);
+	const bool dissolve = effect == "dissolve";
+	Common::Point push;
+	if (effect == "push left")
+		push.x = -bounds.width();
+	else if (effect == "push right")
+		push.x = bounds.width();
+	else if (effect == "push up")
+		push.y = -bounds.height();
+	else if (effect == "push down")
+		push.y = bounds.height();
+	else if (!dissolve)
+		return refreshFrame(_eventError);
+
+	Graphics::ManagedSurface before(bounds.width(), bounds.height(), _frame->format);
+	before.blitFrom(*_frame);
+	Graphics::ManagedSurface after(bounds.width(), bounds.height(), _frame->format);
+	uint drawn;
+	if (!compose(after, *_displayProjector, drawn, _eventError))
+		return false;
+
+	int rate;
+	if (!parseCoordinate(_settings.getValOrDefault("effectRate"), rate))
+		rate = 500;
+	const uint32 duration = MAX(1, rate / int(divisor)) * (dissolve ? 2 : 1);
+	const uint32 start = _system.getMillis();
+	for (uint32 elapsed = 0; elapsed < duration && !_quit; elapsed = _system.getMillis() - start) {
+		if (dissolve) {
+			_frame->blitFrom(before);
+			_frame->transBlitFrom(after, uint32(-1), false, elapsed * 255 / duration);
+		} else {
+			const Common::Point offset(push.x * int(elapsed) / int(duration), push.y * int(elapsed) / int(duration));
+			_frame->blitFrom(before, offset);
+			_frame->blitFrom(after, offset - push);
+		}
+		presentFrame();
+		updatePlayers();
+		pumpWaitEvents();
+		_system.delayMillis(MIN<uint32>(duration - elapsed, 16));
+	}
+	_frame->blitFrom(after);
+	presentFrame();
+	debugC(kDebugVerifyIntro, "Alida: completed visual effect '%s'", effect.c_str());
 	return true;
 }
 
@@ -1344,11 +1436,7 @@ bool BootstrapHost::refreshFrame(ScriptError &error) {
 		if (!compose(*_frame, *_displayProjector, drawn, error))
 			return false;
 	}
-	if (_present) {
-		CursorMan.showMouse(!_settings.getValOrDefault("cursor").equalsIgnoreCase("none"));
-		_system.copyRectToScreen(_frame->getPixels(), _frame->pitch, 0, 0, _frame->w, _frame->h);
-		_system.updateScreen();
-	}
+	presentFrame();
 	return true;
 }
 
