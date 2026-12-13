@@ -50,7 +50,8 @@ static const ADGameDescription descriptions[] = {
 static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyData, "verifydata", "Validate the projector and decode samples from the DVD"},
 	{kDebugVerifyStartup, "verifystartup", "Check execution of MetaCard startup and language selection"},
-	{kDebugVerifyIntro, "verifyintro", "Check the DVD new-game and setup script path"},
+	{kDebugVerifyIntro, "verifyintro", "Check the DVD route with all cinematics"},
+	{kDebugVerifyRoute, "verifyroute", "Check the DVD route with the original Alt-key skips"},
 	DEBUG_CHANNEL_END
 };
 

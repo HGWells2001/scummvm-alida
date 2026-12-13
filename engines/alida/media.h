@@ -44,7 +44,8 @@ namespace Alida {
 enum {
 	kDebugVerifyData = 1,
 	kDebugVerifyStartup = 2,
-	kDebugVerifyIntro = 3
+	kDebugVerifyIntro = 3,
+	kDebugVerifyRoute = 4
 };
 
 Audio::RewindableAudioStream *openSound(const Common::FSNode &file);

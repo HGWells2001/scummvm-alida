@@ -33,7 +33,8 @@ function Invoke-ScummVM {
     $info.Environment['SDL_VIDEODRIVER'] = 'dummy'
     $info.Environment['SDL_AUDIODRIVER'] = 'dummy'
     $info.Environment['SDL_RENDER_DRIVER'] = 'software'
-    foreach ($argument in (@('--console', "--config=$config") + $Options)) {
+    $backendLog = Join-Path $run.FullName "$Name-backend.log"
+    foreach ($argument in (@('--console', "--config=$config", "--logfile=$backendLog") + $Options)) {
         $info.ArgumentList.Add($argument)
     }
     $process = [System.Diagnostics.Process]::Start($info)
@@ -99,7 +100,7 @@ if ($startup -notmatch "(?m)^Alida: startup selected DVD language '[EFSI]'" -or
 }
 $intro = Invoke-ScummVM 'verify-intro' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyintro', $target
-) -TimeoutSeconds 240
+) -TimeoutSeconds 300
 if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'Alida Opening F\.mov' after 1023 frames" -or
     $intro -notmatch "Alida: opening sequence reached card 'wharfSouth'" -or
@@ -139,11 +140,15 @@ if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'selectorMaster\.mov' after 16 frames" -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'gorgeCab F\.mov' after 331 frames" -or
     $intro -notmatch 'Alida: solved the Pioneer selectors and summoned the gorge cabin with [1-9]\d* image or video layers' -or
-    $intro -notmatch 'Alida: crossed the gorge and reached the butte walkway with [1-9]\d* image or video layers') {
-    throw "The new-game script, opening movie or route across the gorge to the butte walkway failed. See $($run.FullName)."
+    $intro -notmatch 'Alida: crossed the gorge and reached the butte walkway with [1-9]\d* image or video layers' -or
+    $intro -notmatch 'Alida: crossed the butte walkway to the sea forts' -or
+    $intro -notmatch 'Alida: reached the Spherin and composed [1-9]\d* image or video layers' -or
+    $intro -notmatch "Alida: player 'tempMovie' finished 'spherinSeaFort ani F\.mov' after 281 frames" -or
+    $intro -notmatch 'Alida: used the Spherin handle and composed [1-9]\d* image or video layers') {
+    throw "The new-game script, opening movie or route to the Spherin failed. See $($run.FullName)."
 }
 $house2Clips = [regex]::Matches($intro, "Alida: player 'tempMovie' finished 'selector2[1-5]\.mov' after 16 frames")
 if ($house2Clips.Count -ne 5) {
     throw "The Pioneer house 2 selector did not run all five original clips. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and the Pioneer selector puzzle and the gorge crossing passed. Logs in $($run.FullName)."
+Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and the Pioneer selector puzzle and the route to the Spherin passed. Logs in $($run.FullName)."

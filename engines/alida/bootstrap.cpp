@@ -253,6 +253,7 @@ private:
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
 	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
+	bool verifySeaForts(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPioneerSelectors(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	const ObjectHeader *scriptObject(uint script) const;
 	ControlRecord *scriptControl(uint script);
@@ -304,6 +305,7 @@ private:
 	Common::Array<Common::Event> _queuedInput;
 	Common::Point _pointerPosition;
 	bool _present = false;
+	bool _probeAltKey = false;
 };
 
 StackData *BootstrapHost::findStack(const Selector &selector) const {
@@ -620,7 +622,7 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 		return true;
 	}
 	if (ref.equalsIgnoreCase("altKey")) {
-		value = (_system.getEventManager()->getModifierState() & Common::KBD_ALT) ? "down" : "up";
+		value = (_probeAltKey || (_system.getEventManager()->getModifierState() & Common::KBD_ALT)) ? "down" : "up";
 		return true;
 	}
 	if (ref.equalsIgnoreCase("screenLoc")) {
@@ -1321,7 +1323,13 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		error.message = "The new-game script did not open the setup card";
 		return false;
 	}
-	if (!clickControl("Done", "mouseDown", error))
+	const bool skipCinematics = debugChannelSet(-1, kDebugVerifyRoute);
+	if (skipCinematics)
+		debug(1, "Alida: route diagnostics use the original Alt-key cinematics skips");
+	_probeAltKey = skipCinematics;
+	const bool started = clickControl("Done", "mouseDown", error);
+	_probeAltKey = false;
+	if (!started)
 		return false;
 	debug(1, "Alida: opening sequence reached card '%s'", activeCard().c_str());
 	if (activeCard() != "wharfSouth") {
@@ -1381,7 +1389,10 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		return false;
 	}
 	debug(1, "Alida: boarded the carriage");
-	if (!clickControl("rodSwitch", "mouseDown", error))
+	_probeAltKey = skipCinematics;
+	const bool rodeCarriage = clickControl("rodSwitch", "mouseDown", error);
+	_probeAltKey = false;
+	if (!rodeCarriage)
 		return false;
 	if (activeCard() != "onCarriageNorthArrival" || _runtime.global("carriage") != "1") {
 		error.message = "The carriage lever did not reach the underground arrival card";
@@ -1513,6 +1524,28 @@ bool BootstrapHost::verifyPioneerSelectors(Graphics::ManagedSurface &frame, Comm
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: crossed the gorge and reached the butte walkway with %u image or video layers", drawn);
+	return verifySeaForts(frame, projector, error);
+}
+
+bool BootstrapHost::verifySeaForts(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!followHotspots({"toPath", "forward", "forward", "right", "forwardRight"}, "butteWalkFourth", error) ||
+	    !followHotspots(Common::Array<Common::String>(11, "forward"), "butteWalkLast", error) ||
+	    !followHotspots({"right", "forward"}, "seafortsSecond", error))
+		return false;
+	debug(1, "Alida: crossed the butte walkway to the sea forts");
+
+	if (!followHotspots(Common::Array<Common::String>(5, "forward"), "seafortsFort1First", error) ||
+	    !followHotspots({"forwardLeft", "forward"}, "seafortsTunnel2First", error) ||
+	    !followHotspots(Common::Array<Common::String>(6, "forward"), "seafortsFort2First", error) ||
+	    !followHotspots({"forward", "toSpherin", "toSpherin"}, "seafortsSpherinInteract", error))
+		return false;
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: reached the Spherin and composed %u image or video layers", drawn);
+	if (!clickControl("handle", "mouseDown", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: used the Spherin handle and composed %u image or video layers", drawn);
 	return true;
 }
 

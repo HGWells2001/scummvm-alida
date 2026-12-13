@@ -117,7 +117,7 @@ public:
 
 		ScriptError error;
 		Common::String language;
-		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro);
+		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro) || debugChannelSet(-1, kDebugVerifyRoute);
 		const bool verifyStartup = verifyIntro || debugChannelSet(-1, kDebugVerifyStartup);
 		const MessageResult startup = runBootstrap(*_system, root, exe, *stream, mainStack,
 		                                            substacks, verifyStartup, verifyIntro, language, error);
@@ -131,6 +131,8 @@ public:
 			return Common::kNoError;
 		}
 
+		if (shouldQuit())
+			return Common::kNoError;
 		if (startup == MessageResult::Failed)
 			return Common::Error(Common::kUnsupportedGameidError,
 			                     Common::String::format("%s, line %u: %s", error.handler.c_str(), error.line, error.message.c_str()));
