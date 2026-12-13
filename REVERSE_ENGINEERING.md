@@ -43,3 +43,8 @@ Eseguire `python devtools/alida/inspect_media.py "D:\Giochi scumm\alida"` dalla 
 | Immagini | 4.697 JPEG, 38 PNG e 2 GIF |
 
 Il motore riutilizza i decoder ScummVM per QuickTime, AIFF, JPEG e PNG. La riproduzione integrata nel flusso delle card e la sincronizzazione restano da implementare.
+## Avvio MetaCard
+
+Lo stack radice contiene `preOpenStack`. Durante la prima fase lo script legge `Alida Game/language.txt` attraverso le operazioni MetaCard sui file, applica la lingua con `subTitsMenus` al menu della card radice e a quello del sottostack di configurazione. Il lettore ora conserva il testo dei menu dei pulsanti. Gli script lo modificano per riga e per intervallo di caratteri. I player usati all’avvio sono raggiunti tramite i gruppi referenziati dalla card corrente, anche quando il riferimento nello script nomina solo il player.
+
+L’avvio ha inizializzato i globali `dirctn` e `ambienceOff` con i valori osservati nella prova del DVD. `checkProcssr` contiene una costante, una lettura di un valore Windows, la decodifica esadecimale dell’intero e una scelta della velocità delle transizioni. Seguono i controlli delle versioni Windows e QuickTime, il controllo dell’associazione dei salvataggi e i primi cambi di card e sottostack. Il runtime attuale si arresta sulla dichiarazione della costante in `checkProcssr`.

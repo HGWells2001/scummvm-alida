@@ -34,6 +34,7 @@ namespace Alida {
 struct ObjectHeader {
 	uint32 id = 0;
 	uint32 flags = 0;
+	uint16 extraFlags = 0;
 	uint16 colorCount = 0;
 	Common::String name;
 	Common::Rect bounds;
@@ -67,8 +68,11 @@ struct ControlRecord {
 	int parentIndex = -1;
 	int64 offset = 0;
 	Common::String mediaPath;
+	Common::String menuText;
 	int64 imageOffset = 0;
 	uint32 imageSize = 0;
+	uint16 playLoudness = 100;
+	bool playing = false;
 };
 
 struct StackData {

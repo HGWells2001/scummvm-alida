@@ -1,7 +1,7 @@
 # Attività di Alida
 
 1. **Struttura dello stack.** Conservare stili, proprietà e dati per la composizione grafica. Il blocco radice e i sette sottostack sono leggibili fino al marcatore finale. Verificare gli asset incorporati nei sottostack e i record estesi di altre edizioni se disponibili.
-2. **Runtime MetaCard.** Implementare analisi delle istruzioni, variabili, espressioni, condizioni, flusso di controllo, proprietà, temporizzazione e invio dei messaggi lungo la gerarchia di oggetti. Portare prima `preOpenStack`, `openStack` e `openCard` con i loro effetti osservati.
+2. **Runtime MetaCard.** Estendere il runtime oltre le istruzioni già eseguite in `preOpenStack`. Completare costanti e funzioni, controlli di piattaforma, cambi di card e stack, messaggi di apertura, eventi temporizzati e persistenza delle proprietà della sessione.
 3. **Presentazione e input.** Implementare composizione delle card, bitmap, effetti e transizioni, cursori, hit testing, eventi del mouse e tracce QuickTime. Stabilire come il programma originale realizza la rotazione della visuale. Verificare risoluzione e coordinate dei layer.
 4. **Media durante il gioco.** Abbinare gli script ai file, verificare durata, transizioni, loop, dissolvenze e sincronizzazione. Riprodurre dissolvenze, cue, dialoghi e sottotitoli. Le verifiche attuali coprono solo campioni iniziali e immagini statiche.
 5. **Interazioni e progressione.** Verificare ogni collegamento e meccanismo sul runtime, incluse condizioni iniziali, tentativi errati, sblocco, scene intermedie e finale.

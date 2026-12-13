@@ -1,5 +1,5 @@
 diff --git a/test/module.mk b/test/module.mk
-index 171ac91a6e5..f5cd974ffe7 100644
+index 171ac91a6e5..c310febf564 100644
 --- a/test/module.mk
 +++ b/test/module.mk
 @@ -40,6 +40,11 @@ endif
@@ -8,7 +8,7 @@ index 171ac91a6e5..f5cd974ffe7 100644
  
 +ifeq ($(ENABLE_ALIDA), STATIC_PLUGIN)
 +TESTS += $(srcdir)/test/engines/alida/*.h
-+TEST_LIBS += engines/alida/projector.o engines/alida/script.o
++TEST_LIBS += engines/alida/projector.o engines/alida/script.o engines/alida/script_runtime.o
 +endif
 +
  ifeq ($(ENABLE_WINTERMUTE), STATIC_PLUGIN)

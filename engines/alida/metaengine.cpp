@@ -18,6 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "alida/bootstrap.h"
 #include "alida/media.h"
 #include "alida/projector.h"
 #include "alida/script.h"
@@ -109,7 +110,25 @@ public:
 			return mediaPassed && embeddedPassed && !missing ? Common::kNoError : Common::kReadingFailed;
 		}
 
-		return Common::Error(Common::kUnsupportedGameidError, "The Alida engine does not yet execute MetaCard scripts");
+		StackData mainStack;
+		mainStack.header = Common::move(stack);
+		mainStack.cards = Common::move(cards);
+		mainStack.controls = Common::move(controls);
+
+		ScriptError error;
+		Common::String language;
+		const MessageResult startup = runBootstrap(*_system, root, exe, mainStack, substacks, language, error);
+		debug(1, "Alida: startup selected DVD language '%s'", language.c_str());
+		if (startup == MessageResult::Failed)
+			debug(1, "Alida: startup stopped in %s at line %u: %s", error.handler.c_str(), error.line, error.message.c_str());
+
+		if (debugChannelSet(-1, kDebugVerifyStartup))
+			return language.size() == 1 && Common::String("EFSI").contains(language[0]) ? Common::kNoError : Common::kReadingFailed;
+
+		if (startup == MessageResult::Failed)
+			return Common::Error(Common::kUnsupportedGameidError,
+			                     Common::String::format("%s, line %u: %s", error.handler.c_str(), error.line, error.message.c_str()));
+		return Common::Error(Common::kUnsupportedGameidError, "Alida gameplay has not started yet");
 	}
 };
 

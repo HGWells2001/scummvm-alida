@@ -37,7 +37,8 @@ class QuickTimeDecoder;
 namespace Alida {
 
 enum {
-	kDebugVerifyData = 1
+	kDebugVerifyData = 1,
+	kDebugVerifyStartup = 2
 };
 
 Audio::AudioStream *openSound(const Common::FSNode &file);

@@ -148,6 +148,7 @@ bool readObjectHeader(Common::SeekableReadStream &file, ObjectHeader &object) {
 	if (!canRead(file, 2))
 		return false;
 	const uint16 patterns = file.readUint16BE();
+	object.extraFlags = patterns & 0xfff0;
 	if (!skip(file, (patterns & 0x0f) * 4) || !canRead(file, 8))
 		return false;
 
@@ -272,7 +273,8 @@ bool skipTaggedBlock(Common::SeekableReadStream &file, byte tag, uint length) {
 	return false;
 }
 
-bool readButton(Common::SeekableReadStream &file, uint32 flags) {
+bool readButton(Common::SeekableReadStream &file, ControlRecord &control) {
+	const uint32 flags = control.object.flags;
 	Common::String menuName;
 	Common::String ignored;
 	const bool hasMenuText = (flags & (1u << 23)) != 0;
@@ -285,7 +287,7 @@ bool readButton(Common::SeekableReadStream &file, uint32 flags) {
 	if (!(flags & (1u << 22)) && !skip(file, 8))
 		return false; // Margins
 	if (!readLegacyString(file, menuName) ||
-	    (hasMenuText && !readLegacyString(file, ignored)) ||
+	    (hasMenuText && !readLegacyString(file, control.menuText)) ||
 	    !canRead(file, 2))
 		return false;
 
@@ -454,7 +456,7 @@ bool readControl(Common::SeekableReadStream &file, ControlRecord &control) {
 	case ControlKind::Group:
 		return readGroup(file, flags);
 	case ControlKind::Button:
-		return readButton(file, flags);
+		return readButton(file, control);
 	case ControlKind::Field:
 		return readField(file, flags);
 	case ControlKind::Image:

@@ -87,4 +87,11 @@ if ($verified -notmatch '120548 script bytes, 76 handlers' -or
     [regex]::Matches($verified, '(?m)^Alida: decoded (?:Alida Game|Alida V)/').Count -ne 11) {
     throw "The projector, cards or media did not match the reference DVD. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, 740 main cards, 3692 main controls, 7 substacks, 96 embedded images and 11 external media checks passed. Logs in $($run.FullName)."
+$startup = Invoke-ScummVM 'verify-startup' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifystartup', $target
+)
+if ($startup -notmatch "(?m)^Alida: startup selected DVD language '[EFSI]'" -or
+    $startup -notmatch "Alida: initial script state direction='1', ambienceOff='0'") {
+    throw "The startup script did not select a DVD language and initialize the expected globals. See $($run.FullName)."
+}
+Write-Output "DVD detection, launcher registration, 740 main cards, 3692 main controls, 7 substacks, 96 embedded images, 11 external media checks and startup script checks passed. Logs in $($run.FullName)."

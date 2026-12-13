@@ -1,6 +1,6 @@
 MODULE := engines/alida
 
-MODULE_OBJS := media.o metaengine.o projector.o script.o
+MODULE_OBJS := bootstrap.o media.o metaengine.o projector.o script.o script_runtime.o
 
 ifeq ($(ENABLE_ALIDA), DYNAMIC_PLUGIN)
 PLUGIN := 1

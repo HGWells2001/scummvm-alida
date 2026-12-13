@@ -1,0 +1,200 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include <cxxtest/TestSuite.h>
+
+#include "engines/alida/script_runtime.h"
+
+class AlidaScriptRuntimeTestSuite : public CxxTest::TestSuite {
+	class Host : public Alida::ScriptHost {
+	public:
+		Common::String property;
+		Common::String setting;
+		uint calls = 0;
+
+		Common::String menu = "First\nSecond\nThird";
+		bool fileOpen = false;
+
+		bool pathExists(const Common::String &path, bool directory, bool &exists) override {
+			exists = !directory && path == "/dvd/language.txt";
+			return true;
+		}
+
+		bool openFile(const Common::String &path, bool open) override {
+			if (path != "/dvd/language.txt" || fileOpen == open)
+				return false;
+			fileOpen = open;
+			return true;
+		}
+
+		bool readFile(const Common::String &path, uint length, Common::String &value) override {
+			if (!fileOpen || path != "/dvd/language.txt" || length != 1)
+				return false;
+			value = "I";
+			return true;
+		}
+
+		bool getProperty(uint script, const Common::String &reference, Common::String &value) override {
+			if (reference.equalsIgnoreCase("text of button ID 7")) {
+				value = menu;
+				return true;
+			}
+			if (!reference.equalsIgnoreCase("screenLoc"))
+				return false;
+			value = "320,220";
+			return true;
+		}
+
+		bool setProperty(uint script, const Common::String &reference, const Common::String &value) override {
+			if (reference.equalsIgnoreCase("text of button ID 7"))
+				menu = value;
+			property = reference;
+			setting = value;
+			return true;
+		}
+
+		bool runCommand(uint script, const Common::String &name, const Common::Array<Common::String> &arguments) override {
+			if (!name.equalsIgnoreCase("refresh"))
+				return false;
+			++calls;
+			return true;
+		}
+	};
+
+public:
+	void testRunsScopedGlobalsAndNamedArguments() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch initial\n"
+			"global score\n"
+			"put initial + 2 * 3 into score\n"
+			"advance score\n"
+			"end Launch\n"
+			"on advance increment\n"
+			"global SCORE\n"
+			"put SCORE + increment into SCORE\n"
+			"end advance\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "launch", {"4"}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("Score"), "20");
+	}
+
+	void testFollowsMessagePathOnPass() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript("on mouseUp\npass mouseUp\nend mouseUp\n"));
+		TS_ASSERT(runtime.addScript("on mouseUp\nrefresh\nend mouseUp\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0, 1}, "MOUSEUP", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(host.calls, 1U);
+		TS_ASSERT(runtime.send({0, 1}, "unknown", {}, error) == Alida::MessageResult::Unhandled);
+	}
+
+	void testIfBranchesAndShortCircuit() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\r\n"
+			"if false and the nonexistent then\r\n"
+			"unknown\r\n"
+			"else if 2 is not 3 then\r\n"
+			"if false then unknown else refresh\r\n"
+			"else\r\n"
+			"unknown\r\n"
+			"end if\r\n"
+			"end Launch\r\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(host.calls, 1U);
+	}
+
+	void testContinuedPropertyAssignmentAndComments() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"get the screenLoc\n"
+			"set the loc of this stack to \\\n"
+			"it & \"# --\" -- outside quotes\n"
+			"end Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(host.property, "loc of this stack");
+		TS_ASSERT_EQUALS(host.setting, "320,220# --");
+	}
+
+	void testSelectsLanguageFromReadonlyFileAndGroupedCases() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"global locale\n"
+			"set the itemDelimiter to \"/\"\n"
+			"put \"/dvd/Game.exe\" into path\n"
+			"put \"language.txt\" into the last item of path\n"
+			"if there is a file path then\n"
+			"open file path\n"
+			"read from file path for 1 char\n"
+			"close file path\n"
+			"switch it\n"
+			"case \"S\"\n"
+			"case \"I\"\n"
+			"put it into locale\n"
+			"break\n"
+			"default\n"
+			"put \"E\" into locale\n"
+			"end switch\n"
+			"end if\n"
+			"end Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("locale"), "I");
+		TS_ASSERT(!host.fileOpen);
+	}
+
+	void testModifiesNestedMenuTextChunks() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"put \"(Replacement\" into line 2 of button ID 7\n"
+			"put \"!c\" before line 3 of button ID 7\n"
+			"if char 1 to 2 of line 3 of button ID 7 is \"!c\" then\n"
+			"delete char 1 to 2 of line 3 of button ID 7\n"
+			"end if\n"
+			"end Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(host.menu, "First\n(Replacement\nThird");
+	}
+
+	void testReportsUnsupportedCommandAndSourceLine() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript("on Launch\nrefresh\nmissing\nrefresh\nend Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Failed);
+		TS_ASSERT_EQUALS(error.handler, "Launch");
+		TS_ASSERT_EQUALS(error.line, 3U);
+		TS_ASSERT_EQUALS(error.message, "Unsupported command missing");
+		TS_ASSERT_EQUALS(host.calls, 1U);
+	}
+};
