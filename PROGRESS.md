@@ -60,6 +60,8 @@ La barra in partita usa le voci localizzate dello stack. Un test ripristina il m
 
 L’Osservatorio è percorribile fino alla tavola degli undici oggetti e al suo Spherin, riprodotto per tutti i 548 fotogrammi. Dallo slot del Bud sollevato è stata attraversata la discesa originale per raggiungere lo Spherin sotterraneo e riprodurne i 633 fotogrammi. Lo slot esatto del molo ripristina anche la posizione dell’audio ambientale AIFF mentre il relativo player è ancora attivo.
 
+La regressione italiana gira verso la cella dello Studio, riproduce i 794 fotogrammi del dialogo di Leval e decodifica tutte le dodici immagini originali dei sottotitoli prima di completare il finale alternativo. Nei filmati con la card bloccata il motore compone il sottotitolo in una superficie separata sopra il filmato.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa

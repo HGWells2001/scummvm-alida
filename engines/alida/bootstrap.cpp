@@ -384,7 +384,9 @@ private:
 	ControlRecord *scriptControl(uint script);
 	bool refreshFrame(ScriptError &error);
 	bool playVisualEffect(const Common::String &command);
-	void presentFrame();
+	void presentFrame(const Graphics::ManagedSurface &frame);
+	bool drawImageLayer(Graphics::ManagedSurface &frame, const ControlRecord &control, Common::SeekableReadStream &projector,
+	                    uint &drawn, ScriptError &error);
 	PlayerPlayback *playback(const ControlRecord &control) const;
 	const Image::ImageDecoder *loadImage(const ControlRecord &control, Common::SeekableReadStream &projector);
 	bool drawPlayerFrame(Graphics::ManagedSurface &frame, const ControlRecord &control, bool playingOnly) const;
@@ -430,6 +432,7 @@ private:
 	uint _menuHistory = 0;
 	bool _quit = false;
 	Graphics::ManagedSurface *_frame = nullptr;
+	Graphics::ManagedSurface _subtitleFrame;
 	Common::SeekableReadStream *_displayProjector = nullptr;
 	Common::Array<Common::SharedPtr<PlayerPlayback>> _players;
 	struct CachedImage {
@@ -1889,6 +1892,9 @@ const Image::ImageDecoder *BootstrapHost::loadImage(const ControlRecord &control
 	if (_imageCache.size() == maxCachedImages)
 		_imageCache.remove_at(0);
 	_imageCache.push_back(CachedImage{control.mediaPath, offset, decoder});
+	if (control.object.name.equalsIgnoreCase("subtitles"))
+		debug(1, "Alida: decoded original subtitle image '%s'",
+		      Common::Path(control.mediaPath, '/').getLastComponent().toString('/').c_str());
 	return decoder.get();
 }
 
@@ -2011,33 +2017,40 @@ bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableRea
 		if (control.kind != ControlKind::Image || control.object.bounds.isEmpty())
 			continue;
 
-		if (control.mediaPath.empty() && !control.imageSize)
-			continue;
-
-		const Image::ImageDecoder *decoder = loadImage(control, projector);
-		if (!decoder) {
-			error.message = Common::String::format("Could not decode image %s on card %s",
-			                                      control.object.name.c_str(), activeCard().c_str());
+		if (!drawImageLayer(frame, control, projector, drawn, error))
 			return false;
-		}
-
-		const Graphics::Surface &image = *decoder->getSurface();
-		const Common::Rect source(image.w, image.h);
-		if (control.blendLevel == 100)
-			continue;
-		if (control.blendLevel && image.format.bytesPerPixel == 3) {
-			Graphics::ManagedSurface rgba;
-			rgba.convertFrom(image, frame.format);
-			frame.transBlitFrom(rgba, source, control.object.bounds, uint32(-1), false,
-			                    (100 - control.blendLevel) * 255 / 100);
-		} else if (control.blendLevel || image.format.aBits()) {
-			frame.transBlitFrom(image, source, control.object.bounds, uint32(-1), false,
-			                    (100 - control.blendLevel) * 255 / 100, &decoder->getPalette());
-		} else {
-			frame.blitFrom(image, source, control.object.bounds, &decoder->getPalette());
-		}
-		++drawn;
 	}
+	return true;
+}
+
+bool BootstrapHost::drawImageLayer(Graphics::ManagedSurface &frame, const ControlRecord &control,
+                                   Common::SeekableReadStream &projector, uint &drawn, ScriptError &error) {
+	if (control.mediaPath.empty() && !control.imageSize)
+		return true;
+
+	const Image::ImageDecoder *decoder = loadImage(control, projector);
+	if (!decoder) {
+		error.message = Common::String::format("Could not decode image %s on card %s",
+		                                      control.object.name.c_str(), activeCard().c_str());
+		return false;
+	}
+
+	const Graphics::Surface &image = *decoder->getSurface();
+	const Common::Rect source(image.w, image.h);
+	if (control.blendLevel == 100)
+		return true;
+	if (control.blendLevel && image.format.bytesPerPixel == 3) {
+		Graphics::ManagedSurface rgba;
+		rgba.convertFrom(image, frame.format);
+		frame.transBlitFrom(rgba, source, control.object.bounds, uint32(-1), false,
+		                    (100 - control.blendLevel) * 255 / 100);
+	} else if (control.blendLevel || image.format.aBits()) {
+		frame.transBlitFrom(image, source, control.object.bounds, uint32(-1), false,
+		                    (100 - control.blendLevel) * 255 / 100, &decoder->getPalette());
+	} else {
+		frame.blitFrom(image, source, control.object.bounds, &decoder->getPalette());
+	}
+	++drawn;
 	return true;
 }
 
@@ -3246,7 +3259,13 @@ bool BootstrapHost::verifyStudyPrison(Graphics::ManagedSurface &frame, Common::S
 	    !followHotspots({"right", "forward", "forward", "forward", "forward"}, "conservNorthWalk", error) ||
 	    !followHotspots({"right", "forward"}, "TPikeFirst", error) ||
 	    !followHotspots(Common::Array<Common::String>(6, "forward"), "studyPrisAccess", error) ||
-	    !followHotspots({"right"}, "studyPrisAccess", error))
+	    !followHotspots({"left", "right"}, "studyPrisAccess", error))
+		return false;
+	if (_runtime.global("Leval") != "1") {
+		error.message = "The original Study prison conversation did not finish";
+		return false;
+	}
+	if (!followHotspots({"right"}, "studyPrisAccess", error))
 		return false;
 
 	struct Dial {
@@ -3723,11 +3742,11 @@ bool BootstrapHost::verifyPrisonClues(Graphics::ManagedSurface &frame, Common::S
 	return true;
 }
 
-void BootstrapHost::presentFrame() {
+void BootstrapHost::presentFrame(const Graphics::ManagedSurface &frame) {
 	if (!_present)
 		return;
 	CursorMan.showMouse(!_settings.getValOrDefault("cursor").equalsIgnoreCase("none"));
-	_system.copyRectToScreen(_frame->getPixels(), _frame->pitch, 0, 0, _frame->w, _frame->h);
+	_system.copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 	_system.updateScreen();
 }
 
@@ -3802,13 +3821,13 @@ bool BootstrapHost::playVisualEffect(const Common::String &command) {
 			_frame->blitFrom(before, offset);
 			_frame->blitFrom(after, offset - push);
 		}
-		presentFrame();
+		presentFrame(*_frame);
 		updatePlayers();
 		pumpWaitEvents();
 		_system.delayMillis(MIN<uint32>(duration - elapsed, 16));
 	}
 	_frame->blitFrom(after);
-	presentFrame();
+	presentFrame(*_frame);
 	debugC(kDebugVerifyIntro, "Alida: completed visual effect '%s'", effect.c_str());
 	return true;
 }
@@ -3821,8 +3840,26 @@ bool BootstrapHost::refreshFrame(ScriptError &error) {
 		Common::Array<uint> order;
 		visibleControls(order, -1);
 		bool drewVideo = false;
-		for (uint index : order)
-			drewVideo = drawPlayerFrame(*_frame, _currentStack->controls[index], true) || drewVideo;
+		const ControlRecord *caption = nullptr;
+		for (uint index : order) {
+			const ControlRecord &control = _currentStack->controls[index];
+			drewVideo = drawPlayerFrame(*_frame, control, true) || drewVideo;
+			if (control.kind == ControlKind::Image && control.object.name.equalsIgnoreCase("subtitles") &&
+			    !control.mediaPath.empty() && !control.object.bounds.isEmpty())
+				caption = &control;
+		}
+		if (caption) {
+			// The subtitle is above the live movie even while the card is locked.
+			// Preserve its underlying pixels for the next cue or an empty subtitle.
+			if (_subtitleFrame.w != _frame->w || _subtitleFrame.h != _frame->h || _subtitleFrame.format != _frame->format)
+				_subtitleFrame.create(_frame->w, _frame->h, _frame->format);
+			_subtitleFrame.blitFrom(*_frame);
+			uint drawn = 0;
+			if (!drawImageLayer(_subtitleFrame, *caption, *_displayProjector, drawn, error))
+				return false;
+			presentFrame(_subtitleFrame);
+			return true;
+		}
 		if (!drewVideo)
 			return true;
 	} else {
@@ -3830,7 +3867,7 @@ bool BootstrapHost::refreshFrame(ScriptError &error) {
 		if (!compose(*_frame, *_displayProjector, drawn, error))
 			return false;
 	}
-	presentFrame();
+	presentFrame(*_frame);
 	return true;
 }
 

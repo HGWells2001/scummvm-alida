@@ -29,7 +29,7 @@ Set-Content -LiteralPath $config -Encoding utf8 -Value @(
 )
 
 function Invoke-ScummVM {
-    param([string] $Name, [string[]] $Options, [switch] $AllowFailure, [int] $TimeoutSeconds = 30)
+    param([string] $Name, [string[]] $Options, [switch] $AllowFailure, [int] $TimeoutSeconds = 30, [string] $GameConfig = $config)
     $info = [System.Diagnostics.ProcessStartInfo]::new($executable)
     $info.WorkingDirectory = Split-Path -Parent $executable
     $info.UseShellExecute = $false
@@ -40,7 +40,7 @@ function Invoke-ScummVM {
     $info.Environment['SDL_AUDIODRIVER'] = 'dummy'
     $info.Environment['SDL_RENDER_DRIVER'] = 'software'
     $backendLog = Join-Path $run.FullName "$Name-backend.log"
-    $baseOptions = @('--console', "--config=$config", "--logfile=$backendLog")
+    $baseOptions = @('--console', "--config=$GameConfig", "--logfile=$backendLog")
     if ($ExtraPath) {
         $baseOptions += "--extrapath=$ExtraPath"
     }
@@ -398,10 +398,18 @@ if ($ending -notmatch "Alida: launcher restored card 'planetCentre' with selecto
     $ending -notmatch 'Alida: returned to the original start menu after the positive ending') {
     throw "The original positive ending, balcony scene, credits or return to the menu failed. See $($run.FullName)."
 }
+$italianConfig = Join-Path $run.FullName 'scummvm-italian.ini'
+$italianSettings = (Get-Content -LiteralPath $config -Raw) -replace "(?m)^\[$([regex]::Escape($target))\]", "[${target}]`nalida_subtitles=I"
+Set-Content -LiteralPath $italianConfig -Encoding utf8 -NoNewline -Value $italianSettings
 $prison = Invoke-ScummVM 'verify-prison-ending' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyprisonending', '--save-slot=6', $target
-) -TimeoutSeconds 200
-if ($prison -notmatch 'Alida: solved the original Study prison dials' -or
+) -TimeoutSeconds 245 -GameConfig $italianConfig
+$captions = [regex]::Matches($prison, "Alida: decoded original subtitle image 'levalPrison1_(\d+)I\.jpg'")
+$cueNumbers = @($captions | ForEach-Object { [int]$_.Groups[1].Value } | Sort-Object -Unique)
+if ($cueNumbers.Count -ne 12 -or (Compare-Object $cueNumbers (1..12)) -or
+    $prison -notmatch "Alida: player 'tempMovie' finished 'LevalPrison1\.mov' after 794 frames" -or
+    $prison -notmatch "Alida: startup selected DVD language 'I'" -or
+    $prison -notmatch 'Alida: solved the original Study prison dials' -or
     $prison -notmatch "Alida: player 'tempMovie' finished 'knockout ani\.mov' after 268 frames" -or
     $prison -notmatch 'Alida: reached the original prison ending and composed the credits with [1-9]\d* image or video layers') {
     throw "The Study prison device or its alternate ending failed. See $($run.FullName)."
