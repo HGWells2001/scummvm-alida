@@ -253,6 +253,7 @@ private:
 	const ObjectHeader *scriptObject(uint script) const;
 	bool refreshFrame(ScriptError &error);
 	PlayerPlayback *playback(const ControlRecord &control) const;
+	bool drawPlayerFrame(Graphics::ManagedSurface &frame, const ControlRecord &control, bool playingOnly) const;
 	bool startPlayer(ControlRecord &control);
 	void resetPlayer(ControlRecord &control);
 	bool updatePlayers();
@@ -1080,6 +1081,17 @@ void BootstrapHost::visibleControls(Common::Array<uint> &order, int parent) cons
 	}
 }
 
+bool BootstrapHost::drawPlayerFrame(Graphics::ManagedSurface &frame, const ControlRecord &control, bool playingOnly) const {
+	if (control.kind != ControlKind::Player || control.object.bounds.isEmpty() || (playingOnly && !control.playing))
+		return false;
+	const PlayerPlayback *player = playback(control);
+	if (!player || !player->frame())
+		return false;
+	const Graphics::Surface &image = *player->frame();
+	frame.blitFrom(image, Common::Rect(image.w, image.h), control.object.bounds);
+	return true;
+}
+
 bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector,
                             uint &drawn, ScriptError &error) const {
 	frame.clear(frame.format.RGBToColor(0, 0, 0));
@@ -1089,12 +1101,8 @@ bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableRea
 	for (uint index : order) {
 		const ControlRecord &control = _currentStack->controls[index];
 		if (control.kind == ControlKind::Player) {
-			const PlayerPlayback *player = playback(control);
-			if (player && player->frame() && !control.object.bounds.isEmpty()) {
-				const Graphics::Surface &image = *player->frame();
-				frame.blitFrom(image, Common::Rect(image.w, image.h), control.object.bounds);
+			if (drawPlayerFrame(frame, control, false))
 				++drawn;
-			}
 			continue;
 		}
 		if (control.kind != ControlKind::Image || control.object.bounds.isEmpty())
@@ -1300,15 +1308,42 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: reached the carriage platform and composed %u image or video layers", drawn);
+	if (!clickControl("forward", "mouseUp", error))
+		return false;
+	if (activeCard() != "onCarriageNorth" || _runtime.global("spun") != "3") {
+		error.message = "The platform hotspot did not board the carriage";
+		return false;
+	}
+	debug(1, "Alida: boarded the carriage");
+	if (!clickControl("rodSwitch", "mouseDown", error))
+		return false;
+	if (activeCard() != "onCarriageNorthArrival" || _runtime.global("carriage") != "1") {
+		error.message = "The carriage lever did not reach the underground arrival card";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: finished the carriage ride and composed %u image or video layers", drawn);
 	return true;
 }
 
 bool BootstrapHost::refreshFrame(ScriptError &error) {
-	if (!_frame || _settings.getValOrDefault("lockScreen").equalsIgnoreCase("true"))
+	if (!_frame)
 		return true;
-	uint drawn;
-	if (!compose(*_frame, *_displayProjector, drawn, error))
-		return false;
+	if (_settings.getValOrDefault("lockScreen").equalsIgnoreCase("true")) {
+		// Keep the active movie separate from the locked card background.
+		Common::Array<uint> order;
+		visibleControls(order, -1);
+		bool drewVideo = false;
+		for (uint index : order)
+			drewVideo = drawPlayerFrame(*_frame, _currentStack->controls[index], true) || drewVideo;
+		if (!drewVideo)
+			return true;
+	} else {
+		uint drawn;
+		if (!compose(*_frame, *_displayProjector, drawn, error))
+			return false;
+	}
 	if (_present) {
 		CursorMan.showMouse(!_settings.getValOrDefault("cursor").equalsIgnoreCase("none"));
 		_system.copyRectToScreen(_frame->getPixels(), _frame->pitch, 0, 0, _frame->w, _frame->h);
