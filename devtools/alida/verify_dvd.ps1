@@ -1,0 +1,87 @@
+# Windows integration check for the original Alida DVD in an Alida-enabled build.
+# Run with PowerShell 7 or later. Make the build's runtime DLLs available on PATH.
+# Logs and isolated configuration are written to a new child of OutputDirectory.
+
+param(
+    [Parameter(Mandatory)] [string] $ScummVM,
+    [Parameter(Mandatory)] [string] $GameRoot,
+    [Parameter(Mandatory)] [string] $OutputDirectory
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$executable = (Resolve-Path -LiteralPath $ScummVM).Path
+$source = (Resolve-Path -LiteralPath $GameRoot).Path
+$output = [System.IO.Path]::GetFullPath($OutputDirectory)
+$sourcePrefix = $source.TrimEnd('\') + '\'
+if ($output.Equals($source, [StringComparison]::OrdinalIgnoreCase) -or
+    $output.StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Choose an output directory outside the original game data.'
+}
+$run = New-Item -ItemType Directory -Force -Path (Join-Path $output ("alida-" + [Guid]::NewGuid().ToString('N')))
+$config = Join-Path $run.FullName 'scummvm.ini'
+Set-Content -LiteralPath $config -Encoding ascii -Value @('[scummvm]', 'enable_unsupported_game_warning=false')
+
+function Invoke-ScummVM {
+    param([string] $Name, [string[]] $Options, [switch] $AllowFailure)
+    $info = [System.Diagnostics.ProcessStartInfo]::new($executable)
+    $info.WorkingDirectory = Split-Path -Parent $executable
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.Environment['SDL_VIDEODRIVER'] = 'dummy'
+    $info.Environment['SDL_AUDIODRIVER'] = 'dummy'
+    $info.Environment['SDL_RENDER_DRIVER'] = 'software'
+    foreach ($argument in (@('--console', "--config=$config") + $Options)) {
+        $info.ArgumentList.Add($argument)
+    }
+    $process = [System.Diagnostics.Process]::Start($info)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $exited = $process.WaitForExit(30000)
+        if (-not $exited) {
+            $process.Kill()
+            $process.WaitForExit()
+        }
+        $log = $stdout.GetAwaiter().GetResult() + "`n" + $stderr.GetAwaiter().GetResult()
+        $logPath = Join-Path $run.FullName "$Name.log"
+        Set-Content -LiteralPath $logPath -Value $log -Encoding utf8 -NoNewline
+        if (-not $exited -or (-not $AllowFailure -and $process.ExitCode -ne 0)) {
+            throw "ScummVM did not finish $Name successfully. See $logPath."
+        }
+        return $log
+    } finally {
+        $process.Dispose()
+    }
+}
+
+$incomplete = Join-Path $run.FullName 'incomplete'
+New-Item -ItemType Directory -Path (Join-Path $incomplete 'Alida Game') | Out-Null
+Set-Content -LiteralPath (Join-Path $incomplete 'Alida Game/Alida.exe') -Value 'MZ' -Encoding ascii
+$negative = Invoke-ScummVM 'detect-incomplete' @('--detect', "--path=$incomplete") -AllowFailure
+if ($negative -match 'alida:alida') {
+    throw "The incomplete fixture was detected as Alida. See $($run.FullName)."
+}
+
+$detected = Invoke-ScummVM 'detect-dvd' @('--detect', "--path=$source")
+if ($detected -notmatch '(?m)^alida:alida\s+Alida \(DVD/Windows\)') {
+    throw "The expected DVD was not detected. See $($run.FullName)."
+}
+
+$added = Invoke-ScummVM 'add-dvd' @('--add', "--path=$source")
+if ($added -notmatch '(?m)^\s*Target:\s+(\S+)') {
+    throw "No launcher target was created. See $($run.FullName)."
+}
+$target = $Matches[1]
+
+$verified = Invoke-ScummVM 'verify-data' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifydata', $target
+)
+if ($verified -notmatch '120548 script bytes, 76 handlers' -or
+    $verified -notmatch 'read 740 cards and 5891 control references' -or
+    [regex]::Matches($verified, '(?m)^Alida: decoded ').Count -ne 11) {
+    throw "The projector, cards or media did not match the reference DVD. See $($run.FullName)."
+}
+Write-Output "DVD detection, launcher registration, 740 cards and 11 media checks passed. Logs in $($run.FullName)."
