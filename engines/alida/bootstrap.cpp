@@ -250,6 +250,7 @@ public:
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyMangroveTables(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
 private:
@@ -2009,18 +2010,44 @@ bool BootstrapHost::verifyJackAndLift(Graphics::ManagedSurface &frame, Common::S
 	    !followHotspots({"forward", "forward"}, "mangrovesWalkFirst", error) ||
 	    !followHotspots({"right", "forward", "forward"}, "mangrovesHut4", error))
 		return false;
-	if (!followHotspots({"left", "doorHandle", "left", "toSunTable"}, "hut4SunTableClosed", error) ||
-	    !followHotspots({"frontButton"}, "hut4SunTableOpen", error) ||
-	    !clickControl("planet 3", "mouseUp", error) ||
-	    !clickControl("sun switch", "mouseDown", error))
-		return false;
-	if (_runtime.global("jackImagerSys1") != "3" || _runtime.global("NEHut") != "1") {
-		error.message = "Hut 4 did not set the northeast planet and lamp";
-		return false;
+	return verifyMangroveTables(frame, projector, error);
+}
+
+bool BootstrapHost::verifyMangroveTables(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	struct Table {
+		uint hut;
+		const char *planet;
+		const char *system;
+		const char *lamp;
+	};
+	const Table tables[] = {
+		{4, "3", "jackImagerSys1", "NEHut"},
+		{3, "6", "jackImagerSys4", "SEHut"},
+		{2, "12", "jackImagerSys3", "SWHut"},
+		{1, "14", "jackImagerSys2", "NWHut"},
+	};
+	for (const Table &table : tables) {
+		const Common::String hut = Common::String::format("hut%u", table.hut);
+		if (!followHotspots({"left", "doorHandle", "left", "toSunTable"}, (hut + "SunTableClosed").c_str(), error) ||
+		    !followHotspots({"frontButton"}, (hut + "SunTableOpen").c_str(), error) ||
+		    !clickControl(Common::String("planet ") + table.planet, "mouseUp", error) ||
+		    !clickControl("sun switch", "mouseDown", error))
+			return false;
+		if (_runtime.global(table.system) != table.planet || _runtime.global(table.lamp) != "1") {
+			error.message = Common::String::format("Hut %u did not set planet %s and its lamp", table.hut, table.planet);
+			return false;
+		}
+		debug(1, "Alida: set original hut %u to planet %s and turned its lamp on", table.hut, table.planet);
+		if (table.hut > 1 &&
+		    (!followHotspots({"left step back", "right", "right", "doorHandle"}, Common::String::format("mangrovesHut%u", table.hut).c_str(), error) ||
+		     !followHotspots({"left", "forward", "forward", "forward", "forward"},
+		                     Common::String::format("mangrovesHut%u", table.hut - 1).c_str(), error)))
+			return false;
 	}
+	uint drawn;
 	if (!compose(frame, projector, drawn, error))
 		return false;
-	debug(1, "Alida: set the original northeast hut table and composed %u image or video layers", drawn);
+	debug(1, "Alida: set all four original Mangrove hut tables and composed %u image or video layers", drawn);
 	return true;
 }
 

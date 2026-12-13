@@ -22,8 +22,10 @@ Il quarto slot è stato scritto a Jack e caricato dal launcher. La prova raggiun
 
 Nelle Mangrovie la prova apre il portello, visita la capanna 4 e apre il tavolo solare. Seleziona il pianeta 3, accende la lampada nord-est e compone cinque livelli originali. L’interprete esegue la dissolvenza del selettore con un contatore discendente. Il rilevamento dei clic usa i contorni poligonali e ovali dei controlli, con una regressione sintetica per entrambe le forme.
 
+La prova percorre poi le passerelle fra le altre tre capanne. In ciascuna apre il tavolo, seleziona il pianeta previsto e accende la lampada. Verifica cinque livelli di immagine o video sul quarto tavolo visitato. Il meccanismo di Jack che usa la configurazione resta da verificare.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-La prova dallo slot di Jack termina a `hut4SunTableOpen` (4486), dopo aver impostato il pianeta 3 e acceso la lampada nord-est. Uscire dalla capanna 4, percorrere la passerella verso le capanne 3, 2 e 1 e verificare la configurazione dei tre tavoli solari rimanenti.
+La prova dallo slot di Jack termina a `hut1SunTableOpen` (4293), con tutti e quattro i tavoli configurati e le lampade accese. Tornare in ascensore a Jack, verificare il segnale lampeggiante e azionare il comando dell’Osservatorio.

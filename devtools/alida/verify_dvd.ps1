@@ -225,13 +225,17 @@ if ($slots -notmatch '(?m)^\s*4\s+Alida verification 4') {
 }
 $jack = Invoke-ScummVM 'verify-jack-lift' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=4', $target
-) -TimeoutSeconds 105
+) -TimeoutSeconds 180
 if ($jack -notmatch "Alida: launcher restored card 'jackWalkFirst' with selectors '11113'" -or
     $jack -notmatch "Alida: Jack's northeast window received its original named card message and composed [1-9]\d* image or video layers" -or
     $jack -notmatch "Alida: player 'tempMovie' finished 'Buttes jacklift down 0 F\.mov' after 348 frames" -or
     $jack -notmatch "Alida: rode Jack's original lift to the Mangroves and composed [1-9]\d* image or video layers" -or
     $jack -notmatch "Alida: player 'tempMovie' finished 'hutSunTableOpenSys1 F\.mov' after 123 frames" -or
-    $jack -notmatch 'Alida: set the original northeast hut table and composed [1-9]\d* image or video layers') {
-    throw "The Jack window, lift or northeast hut table failed. See $($run.FullName)."
+    $jack -notmatch 'Alida: set original hut 4 to planet 3 and turned its lamp on' -or
+    $jack -notmatch 'Alida: set original hut 3 to planet 6 and turned its lamp on' -or
+    $jack -notmatch 'Alida: set original hut 2 to planet 12 and turned its lamp on' -or
+    $jack -notmatch 'Alida: set original hut 1 to planet 14 and turned its lamp on' -or
+    $jack -notmatch 'Alida: set all four original Mangrove hut tables and composed [1-9]\d* image or video layers') {
+    throw "The Jack window, lift or Mangrove hut tables failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, four save slots, prison signal, Planet puzzles, Jack, the Mangroves and the northeast hut table passed. Logs in $($run.FullName)."
+Write-Output "DVD detection, original cinematics, Sea Forts, four save slots, prison signal, Planet puzzles, Jack and all four Mangrove hut tables passed. Logs in $($run.FullName)."
