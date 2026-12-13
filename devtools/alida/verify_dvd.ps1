@@ -186,12 +186,18 @@ if ($prison -notmatch "Alida: launcher restored card 'seafortsFort1First' with s
 }
 $light = Invoke-ScummVM 'verify-light-puzzle' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=1', $target
-) -TimeoutSeconds 120
+) -TimeoutSeconds 180
 if ($light -notmatch "Alida: launcher restored card 'wharfSouth' with selectors '11113'" -or
     $light -notmatch 'Alida: reached the light puzzle controls' -or
     $light -notmatch "Alida: player 'tempMovie' finished 'TRunnerMove&spin F\.mov' after 222 frames" -or
     $light -notmatch "Alida: player 'tempMovie' finished 'TRunnerHatchOpen F\.mov' after 166 frames" -or
-    $light -notmatch 'Alida: solved the original light puzzle and composed [1-9]\d* image or video layers') {
-    throw "The light puzzle or its original success sequence failed. See $($run.FullName)."
+    $light -notmatch 'Alida: solved the original light puzzle and composed [1-9]\d* image or video layers' -or
+    $light -notmatch "Alida: player 'tempMovie' finished 'activator at FC out\.mov' after 25 frames" -or
+    $light -notmatch "Alida: player 'tempMovie' finished 'hatchCloseAtLightFC F\.mov' after 186 frames" -or
+    $light -notmatch "Alida: player 'tempMovie' finished 'TRunnerFC-\)PLspin&trip F\.mov' after 750 frames" -or
+    $light -notmatch "Alida: player 'tempMovie' finished 'hatchOpenAtPlanet F\.mov' after 202 frames" -or
+    $light -notmatch "Alida: player 'tempMovie' finished 'activator at PL in\.mov' after 25 frames" -or
+    $light -notmatch 'Alida: rode the T-Runner to the Planet and composed [1-9]\d* image or video layers') {
+    throw "The light puzzle or the T-Runner trip to the Planet failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, both save slots, launcher loading, prison signal and light puzzle passed. Logs in $($run.FullName)."
+Write-Output "DVD detection, original cinematics, Sea Forts, both save slots, launcher loading, prison signal, light puzzle and Planet trip passed. Logs in $($run.FullName)."

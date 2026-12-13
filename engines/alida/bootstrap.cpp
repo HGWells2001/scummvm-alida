@@ -1800,6 +1800,16 @@ bool BootstrapHost::verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::S
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: solved the original light puzzle and composed %u image or video layers", drawn);
+	if (!followHotspots({"forward", "forward", "forward"}, "lightTRunnerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "planetTRunnerSeat") {
+		error.message = "The light puzzle transport did not arrive at the Planet";
+		return false;
+	}
+	if (!followHotspots({"forward"}, "planetTrunner", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: rode the T-Runner to the Planet and composed %u image or video layers", drawn);
 	return true;
 }
 
