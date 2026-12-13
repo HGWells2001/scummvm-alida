@@ -60,6 +60,7 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyPrisonEnding, "verifyprisonending", "Check the Study prison device and the alternate ending"},
 	{kDebugVerifyExactSave, "verifyexactsave", "Check exact view, active media and timed messages across saving"},
 	{kDebugVerifyBud, "verifybud", "Check the eight controls for raising the original Bud mechanism"},
+	{kDebugVerifyMenus, "verifymenus", "Check the original menus and ScummVM slot dialogs"},
 	DEBUG_CHANNEL_END
 };
 

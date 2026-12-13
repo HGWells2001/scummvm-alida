@@ -5,7 +5,9 @@
 param(
     [Parameter(Mandatory)] [string] $ScummVM,
     [Parameter(Mandatory)] [string] $GameRoot,
-    [Parameter(Mandatory)] [string] $OutputDirectory
+    [Parameter(Mandatory)] [string] $OutputDirectory,
+    [string] $MenuTheme = "builtin",
+    [string] $ExtraPath
 )
 
 Set-StrictMode -Version Latest
@@ -38,7 +40,11 @@ function Invoke-ScummVM {
     $info.Environment['SDL_AUDIODRIVER'] = 'dummy'
     $info.Environment['SDL_RENDER_DRIVER'] = 'software'
     $backendLog = Join-Path $run.FullName "$Name-backend.log"
-    foreach ($argument in (@('--console', "--config=$config", "--logfile=$backendLog") + $Options)) {
+    $baseOptions = @('--console', "--config=$config", "--logfile=$backendLog")
+    if ($ExtraPath) {
+        $baseOptions += "--extrapath=$ExtraPath"
+    }
+    foreach ($argument in ($baseOptions + $Options)) {
         $info.ArgumentList.Add($argument)
     }
     $process = [System.Diagnostics.Process]::Start($info)
@@ -410,6 +416,15 @@ $exactStart = Invoke-ScummVM 'verify-exact-launcher' @(
 if ($exactStart -notmatch "Alida: launcher restored card 'wharfCentre' with selectors '11113'" -or
     $exactStart -notmatch "Alida: start player 'waterMovie' with 'wharfCentreWater1\.mov'") {
     throw "The exact scene save did not load from a fresh ScummVM process. See $($run.FullName)."
+}
+$menus = Invoke-ScummVM 'verify-menus' @(
+    '--gfx-mode=surfacesdl', "--gui-theme=$MenuTheme", '--debuglevel=1', '--debugflags=verifymenus', '--save-slot=12', $target
+) -TimeoutSeconds 35
+if ($menus -notmatch 'Alida: original Sound menu updated the DVD volume through menuPick' -or
+    $menus -notmatch 'Alida: original File menu opened the native load chooser' -or
+    $menus -notmatch 'Alida: original File menu opened the native save chooser' -or
+    $menus -notmatch 'Alida: both native File dialogs closed and kept the original scene') {
+    throw "The original Sound and File menus or the native slot dialogs failed. See $($run.FullName)."
 }
 $bud = Invoke-ScummVM 'verify-bud' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifybud', '--save-slot=8', $target

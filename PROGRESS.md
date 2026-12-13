@@ -56,6 +56,8 @@ Una diramazione dalla paletta attraversa la scala di Philip fino al comando Bud.
 
 Una prova nelle Mangrovie apre il diario di Juno, visita tutte le nove pagine, torna indietro dalla nona e rientra nella capanna. Il motore compone le transizioni in entrambe le direzioni e la partita prosegue con tutti e quattro i tavoli.
 
+La barra in partita usa le voci localizzate dello stack. Un test ripristina il molo, raggiunge il menu attraverso il messaggio `cosIdle`, cambia il volume dal menu Sonoro e apre e annulla entrambi i selettori nativi dal menu File. L’annullamento mantiene la card attiva. Le verifiche di creazione e caricamento degli slot passano dai metodi del motore.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa

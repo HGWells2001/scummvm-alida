@@ -120,6 +120,8 @@ Nel piano dei potenziometri il comando di discesa in `0x2e6f08` attende 130 unit
 
 Gli ascensori del Pianeta portano ai quattro tavoli NE, NW, SW e SE. Le selezioni finali `01,16,17,07` sono accettate dagli script del DVD e l’handler originale le conserva nello slot. Nello Studio i quadranti `Apos=21` e `Bpos=22` aprono la cella. Entrando si attiva il finale alternativo `playPrisSeat`.
 
+I quattro pulsanti della barra in partita appartengono al gruppo `AlidaMenus` (1036). `cosIdle` ne controlla la visibilità mentre il puntatore attraversa il bordo superiore. Il lettore usa le etichette originali, i separatori e i segni di spunta, e consegna agli script `menuPick` con `menuHistory` dall’indice a base 1. I comandi Apri e Salva del pulsante File (1037) usano i dialoghi degli slot di ScummVM.
+
 Il menu iniziale usa un file virtuale per `language.txt` quando viene scritta o riletta una preferenza salvata. ScummVM conserva la scelta per il target e, in assenza della preferenza, legge il valore disponibile nel DVD. Il comando iniziale `OpenGame` apre il selettore nativo degli slot.
 
 Il plettro usa 803 fotogrammi per ogni colpo. Nel ramo positivo il primo porta `Luke` a 7 e abilita il caveau centrale. L’animazione del secondo colpo conduce a `Luke=13` dopo la chiusura del caveau di Kivas. Il ritorno alla balconata richiama `ArinBalconyTrim F.mov`, con 1.587 fotogrammi decodificati. Le otto pagine dei titoli e il ritorno al menu vengono osservati dal verificatore.

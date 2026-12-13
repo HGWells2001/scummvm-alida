@@ -33,10 +33,15 @@
 #include "common/stream.h"
 #include "common/substream.h"
 #include "common/system.h"
+#include "common/translation.h"
 #include "engines/engine.h"
 #include "engines/util.h"
 #include "graphics/cursorman.h"
+#include "graphics/font.h"
+#include "graphics/fontman.h"
 #include "graphics/managed_surface.h"
+#include "gui/message.h"
+#include "gui/widgets/popup.h"
 #include "image/jpeg.h"
 #include "image/png.h"
 
@@ -220,6 +225,7 @@ public:
 		const char virtualMhz[] = { '\xdc', '\x05', '\x00', '\x00' };
 		_registry["HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\\~MHz"] =
 			Common::String(virtualMhz, sizeof(virtualMhz));
+		_runtime.setGlobal("mD", "0");
 	}
 
 	bool getProperty(uint script, const Common::String &ref, Common::String &value) override;
@@ -270,6 +276,7 @@ public:
 	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyBud(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyMenus(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -339,7 +346,8 @@ private:
 	bool saveExactGame(Common::WriteStream &stream, ScriptError &error);
 	bool loadExactGame(Common::SeekableReadStream &stream, ScriptError &error);
 
-	bool dispatch(const Common::Array<uint> &path, StackPosition position, const Common::String &message);
+	bool dispatch(const Common::Array<uint> &path, StackPosition position, const Common::String &message,
+	              const Common::Array<Common::String> &arguments = {});
 	bool resolveMessageTarget(const Common::String &ref, StackPosition &position, Common::Array<uint> &path);
 	bool controlPath(StackPosition position, int control, Common::Array<uint> &path);
 	bool deliverPending();
@@ -349,6 +357,9 @@ private:
 	bool cardMessage(const Common::String &message);
 	bool go(const Common::String &destination);
 	void visibleControls(Common::Array<uint> &order, int parent) const;
+	bool isMenuButton(const ControlRecord &control) const;
+	bool openMenu(int target, ScriptError &error);
+	bool selectMenuItem(int target, uint line, const Common::String &label, ScriptError &error);
 	bool pointerMessage(int control, const Common::String &message, ScriptError &error);
 	int hitControl(const Common::Point &position) const;
 	int hitControl(const Common::Point &position, const Common::Array<uint> &order) const;
@@ -415,6 +426,7 @@ private:
 	uint _nextPendingId = 1;
 	bool _dispatchedPending = false;
 	uint _dispatchDepth = 0;
+	uint _menuHistory = 0;
 	bool _quit = false;
 	Graphics::ManagedSurface *_frame = nullptr;
 	Common::SeekableReadStream *_displayProjector = nullptr;
@@ -468,7 +480,8 @@ uint32 BootstrapHost::milliseconds(uint ticks) {
 	return (uint64(ticks) * 1000 + 59) / 60;
 }
 
-bool BootstrapHost::dispatch(const Common::Array<uint> &path, StackPosition position, const Common::String &message) {
+bool BootstrapHost::dispatch(const Common::Array<uint> &path, StackPosition position, const Common::String &message,
+                             const Common::Array<Common::String> &arguments) {
 	if (_dispatchDepth >= 64) {
 		_eventError.message = "MetaCard event nesting limit reached";
 		return false;
@@ -477,7 +490,7 @@ bool BootstrapHost::dispatch(const Common::Array<uint> &path, StackPosition posi
 	const StackPosition previous = _messagePosition;
 	_messagePosition = position;
 	ScriptError error;
-	const MessageResult result = _runtime.send(path, message, {}, error);
+	const MessageResult result = _runtime.send(path, message, arguments, error);
 	_messagePosition = previous;
 	--_dispatchDepth;
 	if (result == MessageResult::Failed && _eventError.message.empty())
@@ -840,6 +853,10 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 		if (found == _settings.end())
 			return false;
 		value = found->_value;
+		return true;
+	}
+	if (control && property.equalsIgnoreCase("menuHistory") && isMenuButton(*control)) {
+		value = Common::String::format("%u", _menuHistory);
 		return true;
 	}
 	if (control && property.equalsIgnoreCase("layer")) {
@@ -1386,6 +1403,8 @@ bool BootstrapHost::restoreSnapshot(SessionSnapshot &state, ScriptError &error) 
 	_settings = state.settings;
 	_registry = state.registry;
 	_runtime.restoreState(state.globals, state.delimiter);
+	if (_runtime.global("mD").empty())
+		_runtime.setGlobal("mD", "0");
 	_randomSource.setSeed(state.randomSeed);
 	_playLoudness = state.loudness;
 	_queuedInput.clear();
@@ -1872,6 +1891,99 @@ const Image::ImageDecoder *BootstrapHost::loadImage(const ControlRecord &control
 	return decoder.get();
 }
 
+bool BootstrapHost::isMenuButton(const ControlRecord &control) const {
+	return control.kind == ControlKind::Button && control.parentIndex >= 0 && !control.menuText.empty() &&
+	       _currentStack->controls[control.parentIndex].object.name.equalsIgnoreCase("AlidaMenus");
+}
+
+static Common::String menuLabel(const Common::String &line) {
+	if (line.hasPrefix("(-"))
+		return Common::String();
+	Common::String label = line.hasPrefix("!c") ? line.substr(2) : line;
+	if (label.size() > 2 && label[label.size() - 2] == '/')
+		label = label.substr(0, label.size() - 2);
+	return label;
+}
+
+bool BootstrapHost::selectMenuItem(int target, uint line, const Common::String &label, ScriptError &error) {
+	if (label.empty())
+		return true;
+	const ControlRecord &button = _currentStack->controls[target];
+	if (button.object.id == 1037) {
+		_currentStack->controls[button.parentIndex].object.flags &= ~(1u << 11);
+		switch (line) {
+		case 1: {
+			GUI::MessageDialog confirm(_("Start a new game?"), _("Cancel"), _("New game"));
+			if (confirm.runModal() == GUI::kMessageAlt) {
+				if (!go("card \"StartCard\"")) {
+					error = _eventError;
+					return false;
+				}
+				return clickControl("NewGame", "mouseDown", error);
+			}
+			return true;
+		}
+		case 2:
+			debugC(kDebugVerifyMenus, "Alida: original File menu opened the native load chooser");
+			g_engine->loadGameDialog();
+			return true;
+		case 3:
+			debugC(kDebugVerifyMenus, "Alida: original File menu opened the native save chooser");
+			g_engine->saveGameDialog();
+			return true;
+		case 4: {
+			Common::Event quit;
+			quit.type = Common::EVENT_QUIT;
+			_system.getEventManager()->pushEvent(quit);
+			return true;
+		}
+		default:
+			return true;
+		}
+	}
+
+	const StackPosition position{_currentStack, _currentCard};
+	Common::Array<uint> path;
+	_menuHistory = line;
+	if (!controlPath(position, target, path) || !dispatch(path, position, "menuPick", {label})) {
+		error = _eventError;
+		return false;
+	}
+	return true;
+}
+
+bool BootstrapHost::openMenu(int target, ScriptError &error) {
+	const ControlRecord &button = _currentStack->controls[target];
+	const Common::Rect bounds = button.object.bounds;
+	const int overlayWidth = _system.getOverlayWidth();
+	const int overlayHeight = _system.getOverlayHeight();
+	GUI::Dialog anchor(0, 0, overlayWidth, overlayHeight);
+	GUI::StaticTextWidget *caption = new GUI::StaticTextWidget(&anchor, 0, 0, bounds.width(), bounds.height(),
+	                                                        Common::U32String(), Graphics::kTextAlignLeft);
+	GUI::PopUpDialog menu(caption, Common::String(),
+	                      _pointerPosition.x * overlayWidth / _frame->w, _pointerPosition.y * overlayHeight / _frame->h);
+	menu.setPosition(bounds.left * overlayWidth / _frame->w, bounds.bottom * overlayHeight / _frame->h);
+	menu.setPadding(8, 8);
+	const Common::String text(button.menuText.c_str());
+	Common::Array<Common::String> labels;
+	for (uint start = 0; start < text.size();) {
+		const size_t end = text.find('\n', start);
+		const Common::String line = text.substr(start, end == Common::String::npos ? end : end - start);
+		labels.push_back(menuLabel(line));
+		const Common::String captionText = line.hasPrefix("!c") ? "* " + labels.back() : labels.back();
+		menu.appendEntry(Common::U32String(captionText, Common::kWindows1252));
+		if (end == Common::String::npos)
+			break;
+		start = end + 1;
+	}
+	int selected;
+	{
+		PauseToken pause = g_engine->pauseEngine();
+		selected = menu.runModal();
+	}
+	return selected < 0 || uint(selected) >= labels.size() || selectMenuItem(target, selected + 1, labels[selected], error);
+}
+
 bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector,
                             uint &drawn, ScriptError &error) {
 	frame.clear(frame.format.RGBToColor(0, 0, 0));
@@ -1884,6 +1996,16 @@ bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableRea
 			if (drawPlayerFrame(frame, control, false))
 				++drawn;
 			continue;
+		}
+		if (_present && control.kind == ControlKind::Group && control.object.name.equalsIgnoreCase("AlidaMenus")) {
+			frame.fillRect(control.object.bounds, frame.format.RGBToColor(235, 235, 235));
+		} else if (_present && isMenuButton(control)) {
+			const Graphics::Font *font = FontMan.getFontByUsage(Graphics::FontManager::kGUIFont);
+			const Common::Rect &rect = control.object.bounds;
+			if (font)
+				font->drawString(&frame, Common::U32String(control.object.name, Common::kWindows1252),
+				                 rect.left, rect.top + (rect.height() - font->getFontHeight()) / 2, rect.width(),
+				                 frame.format.RGBToColor(0, 0, 0), Graphics::kTextAlignCenter);
 		}
 		if (control.kind != ControlKind::Image || control.object.bounds.isEmpty())
 			continue;
@@ -2778,6 +2900,95 @@ bool BootstrapHost::leavePegheadController(const char *destination, ScriptError 
 	                      destination, error);
 }
 
+bool BootstrapHost::verifyMenus(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	initGraphics(frame.w, frame.h, &frame.format);
+
+	class ChooserCancel : public Common::EventSource {
+	public:
+		explicit ChooserCancel(OSystem &system) : _system(system) {}
+		bool pollEvent(Common::Event &event) override {
+			if (!_armed)
+				return false;
+			const uint32 now = _system.getMillis();
+			if (!_deadline)
+				_deadline = now + 500;
+			if (int32(now - _deadline) < 0)
+				return false;
+			event.type = Common::EVENT_KEYDOWN;
+			event.kbd.keycode = Common::KEYCODE_ESCAPE;
+			_armed = false;
+			return true;
+		}
+		void arm() { _armed = true; _deadline = 0; }
+		bool allowMapping() const override { return false; }
+	private:
+		OSystem &_system;
+		uint32 _deadline = 0;
+		bool _armed = false;
+	} cancel(_system);
+
+	const auto useMenu = [&](uint32 id, const Common::Array<Common::KeyCode> &keys) {
+		// Let the original idle handler open its menu bar at the top of the card.
+		if (_runtime.global("mD") != "0") {
+			_pointerPosition = Common::Point(1, frame.h - 1);
+			if (!waitTicks(30) || !deliverPending())
+				return false;
+		}
+		_pointerPosition = Common::Point(1, 1);
+		if (!waitTicks(30) || !deliverPending())
+			return false;
+		Common::Array<uint> order;
+		visibleControls(order, -1);
+		for (uint index : order) {
+			const ControlRecord &control = _currentStack->controls[index];
+			if (control.object.id != id || !isMenuButton(control))
+				continue;
+			const Common::Rect &rect = control.object.bounds;
+			_pointerPosition = Common::Point(rect.left + rect.width() / 2, rect.top + 1);
+			if (hitControl(_pointerPosition) != (int)index)
+				break;
+			for (Common::KeyCode key : keys) {
+				Common::Event event;
+				event.type = Common::EVENT_KEYDOWN;
+				event.kbd.keycode = key;
+				_system.getEventManager()->pushEvent(event);
+			}
+			if (id == 1037)
+				cancel.arm();
+			return openMenu(index, error);
+		}
+		error.message = Common::String::format("The original menu control %u did not appear (mD=%s noMenus=%s pending=%u visible=%u target=%d)",
+		                                      id, _runtime.global("mD").c_str(), _runtime.global("noMenus").c_str(),
+		                                      _pending.size(), order.size(), hitControl(_pointerPosition));
+		return false;
+	};
+
+	using namespace Common;
+	if (!useMenu(1038, {KEYCODE_HOME, KEYCODE_RETURN}))
+		return false;
+	if (_runtime.global("snd") != "0") {
+		error.message = "The original Sound menu did not turn the volume off";
+		return false;
+	}
+	debug(1, "Alida: original Sound menu updated the DVD volume through menuPick");
+	const Common::String scene = activeCard();
+	EventDispatcher *dispatcher = _system.getEventManager()->getEventDispatcher();
+	dispatcher->registerSource(&cancel, false);
+	const bool loaded = useMenu(1037, {KEYCODE_HOME, KEYCODE_DOWN, KEYCODE_RETURN});
+	const bool saved = loaded && useMenu(1037, {KEYCODE_HOME, KEYCODE_DOWN, KEYCODE_DOWN, KEYCODE_RETURN});
+	dispatcher->unregisterSource(&cancel);
+	if (!loaded || !saved)
+		return false;
+	if (activeCard() != scene) {
+		error.message = "Cancelling a native File menu dialog changed the current card";
+		return false;
+	}
+	debug(1, "Alida: both native File dialogs closed and kept the original scene");
+	return true;
+}
+
 bool BootstrapHost::verifyBud(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -3609,6 +3820,13 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 			const uint beforeCard = _currentCard;
 			_pointerPosition = event.mouse;
 			const int target = hitControl(_pointerPosition);
+			if (event.type == Common::EVENT_LBUTTONDOWN && target >= 0 && isMenuButton(_currentStack->controls[target])) {
+				if (!openMenu(target, error))
+					return false;
+				hovered = -1;
+				dirty = true;
+				continue;
+			}
 			if (event.type == Common::EVENT_LBUTTONDOWN && target >= 0 && activeCard() == "StartCard" &&
 			    _currentStack->controls[target].object.name.equalsIgnoreCase("OpenGame")) {
 				g_engine->loadGameDialog();
@@ -3673,14 +3891,17 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			const bool verifyPrison = debugChannelSet(-1, kDebugVerifyPrisonEnding);
 			const bool verifySnapshot = debugChannelSet(-1, kDebugVerifyExactSave);
 			const bool verifyBud = debugChannelSet(-1, kDebugVerifyBud);
-			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !verifyBud &&
+			const bool verifyMenus = debugChannelSet(-1, kDebugVerifyMenus);
+			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !verifyBud && !verifyMenus &&
 			    !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
 			saveSession = &host;
 			bool passed;
-			if (host.activeCard() == "wharfSouth" && verifySnapshot)
+			if (verifyMenus)
+				passed = host.verifyMenus(frame, projectorData, error);
+			else if (host.activeCard() == "wharfSouth" && verifySnapshot)
 				passed = host.verifyExactSave(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyBud)
 				passed = host.verifyBud(frame, projectorData, error);
