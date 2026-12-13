@@ -251,6 +251,7 @@ public:
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyMangroveTables(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyJackObservatory(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
 private:
@@ -853,8 +854,10 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 		}
 		if (property.equalsIgnoreCase("filename") &&
 		    (control->kind == ControlKind::Image || control->kind == ControlKind::Player)) {
-			if (control->kind == ControlKind::Player)
+			if (control->kind == ControlKind::Player) {
 				resetPlayer(*control);
+				control->currentTime = 0;
+			}
 			control->mediaPath = value;
 			return true;
 		}
@@ -1532,7 +1535,11 @@ bool BootstrapHost::verifySelector(uint house, uint position, uint target, Scrip
 }
 
 bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, ScriptError &error) {
-	const char *const keys[] = {"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch"};
+	const char *const keys[] = {
+		"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch",
+		"jackImagerSys1", "jackImagerSys2", "jackImagerSys3", "jackImagerSys4",
+		"NEHut", "SEHut", "SWHut", "NWHut"
+	};
 	Common::Array<Common::String> saved;
 	for (const char *key : keys)
 		saved.push_back(_runtime.global(key));
@@ -2051,6 +2058,54 @@ bool BootstrapHost::verifyMangroveTables(Graphics::ManagedSurface &frame, Common
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: set all four original Mangrove hut tables and composed %u image or video layers", drawn);
+	if (!followHotspots({"left step back", "right", "right", "doorHandle", "left", "forward", "forward"}, "mangrovesWalkFirst", error) ||
+	    !followHotspots({"right", "forward", "forward", "forward", "jackLiftForward"}, "jacklift internalBottom", error) ||
+	    !clickControl("MVJackliftButton", "mouseUp", error) ||
+	    !followHotspots({"forward", "left", "forward", "forward"}, "jackNW", error) ||
+	    !followHotspots({"left", "forward", "left", "forward"}, "jackWalkFirst", error))
+		return false;
+	return verifySaveRoundtrip(5, "jackWalkFirst", error);
+}
+
+bool BootstrapHost::verifyJackObservatory(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward", "left", "forward", "window", "down"}, "jackNEwindow dn", error))
+		return false;
+	for (uint tick = 0; tick < 360 && _runtime.global("Lcycle") != "3"; ++tick) {
+		if (!waitTicks(1) || !deliverPending()) {
+			error = _eventError;
+			return false;
+		}
+	}
+	if (_runtime.global("Lcycle") != "3") {
+		error.message = "Jack's northeast window did not finish its original lamp sequence";
+		return false;
+	}
+	debug(1, "Alida: played the complete northeast hut signal at Jack's window");
+
+	if (!followHotspots({"step back left", "right", "right", "forward"}, "jackWalkSecond", error) ||
+	    !followHotspots({"left", "forward", "forward", "forward"}, "jackWalkFifth", error) ||
+	    !followHotspots({"left", "forward", "left", "left"}, "jackPuzzle interact", error) ||
+	    !clickControl("jackPuzzleSwitch0", "mouseDown", error))
+		return false;
+	if (_runtime.global("observatory") != "1" || _runtime.global("jackPuzz") != "2") {
+		error.message = "Jack's original switch did not open the way to the Observatory";
+		return false;
+	}
+	debug(1, "Alida: solved Jack's original imager puzzle");
+
+	if (!followHotspots({"forward", "forward"}, "jackTFlyerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "observTFlyerSeat") {
+		error.message = "The Jack T-Flyer did not arrive at the Observatory";
+		return false;
+	}
+	uint drawn;
+	if (!followHotspots({"forward"}, "observFirst", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: reached the Observatory with %u image or video layers", drawn);
 	return true;
 }
 
@@ -2292,6 +2347,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				passed = host.verifyLightPuzzle(frame, projectorData, error);
 			else if (host.activeCard() == "planetCentre")
 				passed = host.verifyPlanetFlyer(frame, projectorData, error);
+			else if (host.activeCard() == "jackWalkFirst" && ConfMan.getInt("save_slot") == 5)
+				passed = host.verifyJackObservatory(frame, projectorData, error);
 			else if (host.activeCard() == "jackWalkFirst")
 				passed = host.verifyJackAndLift(frame, projectorData, error);
 			else

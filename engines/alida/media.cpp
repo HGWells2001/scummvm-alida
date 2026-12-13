@@ -77,7 +77,9 @@ bool PlayerPlayback::start(const Common::FSNode &file) {
 		Common::ScopedPtr<Video::QuickTimeDecoder> movie(new Video::QuickTimeDecoder());
 		if (!openMovie(file, *movie))
 			return false;
-		if (_control.currentTime && !movie->seek(Audio::Timestamp(0, _control.currentTime, 600)))
+		const Audio::Timestamp duration = movie->getDuration();
+		if (_control.currentTime && _control.currentTime != (uint32)duration.totalNumberOfFrames() &&
+		    !movie->seek(Audio::Timestamp(0, _control.currentTime, duration.framerate())))
 			return false;
 		movie->setVolume(mixerVolume());
 		movie->start();
@@ -131,6 +133,7 @@ bool PlayerPlayback::update() {
 		if (!_control.looping || !_movie->seek(Audio::Timestamp())) {
 			debug(1, "Alida: player '%s' finished '%s' after %u frames", _control.object.name.c_str(),
 			      Common::Path(_control.mediaPath, '/').getLastComponent().toString('/').c_str(), _frameCount);
+			_control.currentTime = _movie->getDuration().totalNumberOfFrames();
 			stop();
 			return false;
 		}
@@ -151,7 +154,8 @@ uint32 PlayerPlayback::position() const {
 	if (!_control.playing)
 		return _control.currentTime;
 	const uint32 millis = _movie ? _movie->getTime() : _mixer.getSoundElapsedTime(_sound);
-	return uint64(millis) * 600 / 1000;
+	const uint unitsPerSecond = _movie ? _movie->getDuration().framerate() : 600;
+	return uint64(millis) * unitsPerSecond / 1000;
 }
 
 void PlayerPlayback::updateVolume() {

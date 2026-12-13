@@ -1055,7 +1055,7 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 	if (isToken(command, "global") || isToken(command, "local")) {
 		for (uint i = first + 1; i < end; i += 2) {
 			if (_tokens[i].kind != TokenKind::Word || (i + 1 < end &&
-			    (i + 2 == end || !isToken(_tokens[i + 1], ",")))) {
+			    !isToken(_tokens[i + 1], ","))) {
 				fail("Invalid variable declaration", command.offset);
 				return Flow::Error;
 			}

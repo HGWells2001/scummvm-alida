@@ -225,7 +225,7 @@ if ($slots -notmatch '(?m)^\s*4\s+Alida verification 4') {
 }
 $jack = Invoke-ScummVM 'verify-jack-lift' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=4', $target
-) -TimeoutSeconds 180
+) -TimeoutSeconds 235
 if ($jack -notmatch "Alida: launcher restored card 'jackWalkFirst' with selectors '11113'" -or
     $jack -notmatch "Alida: Jack's northeast window received its original named card message and composed [1-9]\d* image or video layers" -or
     $jack -notmatch "Alida: player 'tempMovie' finished 'Buttes jacklift down 0 F\.mov' after 348 frames" -or
@@ -235,7 +235,27 @@ if ($jack -notmatch "Alida: launcher restored card 'jackWalkFirst' with selector
     $jack -notmatch 'Alida: set original hut 3 to planet 6 and turned its lamp on' -or
     $jack -notmatch 'Alida: set original hut 2 to planet 12 and turned its lamp on' -or
     $jack -notmatch 'Alida: set original hut 1 to planet 14 and turned its lamp on' -or
-    $jack -notmatch 'Alida: set all four original Mangrove hut tables and composed [1-9]\d* image or video layers') {
-    throw "The Jack window, lift or Mangrove hut tables failed. See $($run.FullName)."
+    $jack -notmatch 'Alida: set all four original Mangrove hut tables and composed [1-9]\d* image or video layers' -or
+    $jack -notmatch "Alida: player 'tempMovie' finished 'Buttes jacklift up 1 F\.mov' after 348 frames" -or
+    $jack -notmatch "Alida: saved and restored 'jackWalkFirst' with the original scripts") {
+    throw "The Jack window, lift, Mangrove hut tables or their save failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, four save slots, prison signal, Planet puzzles, Jack and all four Mangrove hut tables passed. Logs in $($run.FullName)."
+$slots = Invoke-ScummVM 'verify-observatory-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*5\s+Alida verification 5') {
+    throw "The save with all four Mangrove tables is missing from the launcher. See $($run.FullName)."
+}
+$observatory = Invoke-ScummVM 'verify-observatory' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=5', $target
+) -TimeoutSeconds 125
+if ($observatory -notmatch "Alida: launcher restored card 'jackWalkFirst' with selectors '11113'" -or
+    $observatory -notmatch "Alida: played the complete northeast hut signal at Jack's window" -or
+    $observatory -notmatch "Alida: player 'tempMovie' finished 'imagerSys3_12\.mov' after 258 frames" -or
+    $observatory -notmatch "Alida: player 'waterMovie' finished 'imagerSys2_14\.mov' after 200 frames" -or
+    $observatory -notmatch "Alida: player 'tempSound2' finished 'imagerSys1_3\.mov' after 152 frames" -or
+    $observatory -notmatch "Alida: player 'tempSound3' finished 'imagerSys4_6\.mov' after 103 frames" -or
+    $observatory -notmatch "Alida: solved Jack's original imager puzzle" -or
+    $observatory -notmatch "Alida: player 'tempMovie' finished 'jackTFlyerUp S\.mov' after 687 frames" -or
+    $observatory -notmatch 'Alida: reached the Observatory with [1-9]\d* image or video layers') {
+    throw "The completed hut signal, Jack puzzle or Observatory trip failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, five save slots, prison signal, Planet and Mangrove puzzles, Jack and the Observatory passed. Logs in $($run.FullName)."

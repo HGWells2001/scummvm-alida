@@ -446,6 +446,21 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("result"), "86420321");
 	}
 
+	void testAcceptsTrailingSeparatorInTheGlobalList() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global firstValue,secondValue,\n"
+			"put 4 into firstValue\n"
+			"put 7 into secondValue\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("firstValue"), "4");
+		TS_ASSERT_EQUALS(runtime.global("secondValue"), "7");
+	}
+
 	void testReportsUnsupportedCommandAndSourceLine() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);
