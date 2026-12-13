@@ -104,8 +104,9 @@ if ($startup -notmatch "(?m)^Alida: startup selected DVD language '[EFSI]'" -or
 }
 $saved = Invoke-ScummVM 'verify-save' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifysave', $target
-)
-if ($saved -notmatch 'Alida: wrote [1-9]\d* bytes through the original save script' -or
+) -TimeoutSeconds 125
+if ($saved -notmatch "Alida: player 'tempMovie' finished 'Alida Opening F\.mov' after 1023 frames" -or
+    $saved -notmatch 'Alida: wrote the original save script payload' -or
     $saved -notmatch "Alida: saved and restored 'wharfSouth' with the original scripts") {
     throw "The original wharf save did not round-trip. See $($run.FullName)."
 }
@@ -371,6 +372,20 @@ $slots = Invoke-ScummVM 'verify-pot-settings-slot' @('--list-saves')
 if ($slots -notmatch '(?m)^\s*11\s+Alida verification 11') {
     throw "The completed Planet potentiometer save is missing from the launcher. See $($run.FullName)."
 }
+$ending = Invoke-ScummVM 'verify-good-ending' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=11', $target
+) -TimeoutSeconds 820
+if ($ending -notmatch "Alida: launcher restored card 'planetCentre' with selectors '11113'" -or
+    $ending -notmatch "Alida: player 'tempMovie' finished 'MVEndA\.mov' after 1122 frames" -or
+    $ending -notmatch 'Alida: the first original strum released Arin' -or
+    $ending -notmatch "Alida: player 'tempMovie' finished 'MVEndDb\.mov' after 736 frames" -or
+    $ending -notmatch 'Alida: the second original strum trapped Kivas and restored the lift' -or
+    $ending -notmatch "Alida: player 'tempMovie' finished 'ArinBalconyTrim F\.mov' after 1587 frames" -or
+    $ending -notmatch 'Alida: reached the original positive ending and composed the credits with [1-9]\d* image or video layers' -or
+    $ending -notmatch 'Alida: displayed all eight original ending credits pages' -or
+    $ending -notmatch 'Alida: returned to the original start menu after the positive ending') {
+    throw "The original positive ending, balcony scene, credits or return to the menu failed. See $($run.FullName)."
+}
 $prison = Invoke-ScummVM 'verify-prison-ending' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyprisonending', '--save-slot=6', $target
 ) -TimeoutSeconds 200
@@ -379,4 +394,4 @@ if ($prison -notmatch 'Alida: solved the original Study prison dials' -or
     $prison -notmatch 'Alida: reached the original prison ending and composed the credits with [1-9]\d* image or video layers') {
     throw "The Study prison device or its alternate ending failed. See $($run.FullName)."
 }
-Write-Output "The original DVD route through the four Planet potentiometers, eleven saves and the alternate prison ending passed. Logs in $($run.FullName)."
+Write-Output "The original DVD route through the four Planet potentiometers, eleven saves, the positive ending and the alternate prison ending passed. Logs in $($run.FullName)."

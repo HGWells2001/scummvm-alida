@@ -263,6 +263,7 @@ public:
 	bool leavePegheadController(const char *destination, ScriptError &error);
 	bool verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool approachStrummer(ScriptError &error);
+	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyStudyPrison(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPrisonEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -868,7 +869,7 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 		object->bounds = Common::Rect(rect[0], rect[1], rect[2], rect[3]);
 		return true;
 	}
-	if (object && property.equalsIgnoreCase("loc")) {
+	if (object && (property.equalsIgnoreCase("loc") || property.equalsIgnoreCase("location"))) {
 		int coords[2];
 		if (!parseCoordinates(value, coords, ARRAYSIZE(coords)))
 			return false;
@@ -1734,7 +1735,7 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		return false;
 	}
 	const bool verifySaveOnly = debugChannelSet(-1, kDebugVerifySave);
-	const bool skipCinematics = debugChannelSet(-1, kDebugVerifyRoute) || verifySaveOnly;
+	const bool skipCinematics = debugChannelSet(-1, kDebugVerifyRoute);
 	if (skipCinematics)
 		debug(1, "Alida: route diagnostics use the original Alt-key cinematics skips");
 	_probeAltKey = skipCinematics;
@@ -2420,6 +2421,67 @@ bool BootstrapHost::approachStrummer(ScriptError &error) {
 	return true;
 }
 
+bool BootstrapHost::verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "right", "right", "right"}, "planetCentre", error) ||
+	    !followHotspots(Common::Array<Common::String>(4, "forward"), "planetTRunnerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error) ||
+	    !followHotspots({"forward", "forward", "forward", "forward", "forward"}, "northHallFifth", error) ||
+	    !followHotspots({"right", "forward", "forward", "forward", "forward"}, "northHallFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(6, "forward"), "wharfCentre", error) ||
+	    !verifyArinVault(frame, projector, error) || !approachStrummer(error) ||
+	    !clickControl("strummerSwitch", "mouseDown", error))
+		return false;
+	if (_runtime.global("Luke") != "7" || _runtime.global("vaultStatus") != "1") {
+		error.message = "The first original strum did not release Arin and enable the central vault";
+		return false;
+	}
+	debug(1, "Alida: the first original strum released Arin");
+	if (!clickControl("strummerSwitch", "mouseDown", error))
+		return false;
+	if (_runtime.global("Luke") != "13" || _runtime.global("vaultStatus") != "0") {
+		error.message = "The second original strum did not trap Kivas and restore the lift";
+		return false;
+	}
+	debug(1, "Alida: the second original strum trapped Kivas and restored the lift");
+	if (!followHotspots({"left", "strumLiftForward"}, "strumJacklift internal", error) ||
+	    !clickControl("MVJackliftButton", "mouseDown", error) ||
+	    !followHotspots({"forward", "left"}, "mainVaultFourth", error) ||
+	    !followHotspots(Common::Array<Common::String>(3, "forward"), "mainVaultFirst", error) ||
+	    !followHotspots({"left", "forward", "forward", "forward", "forward"}, "northHallSecond", error) ||
+	    !clickControl("right", "mouseUp", error) ||
+	    !followHotspots(Common::Array<Common::String>(7, "forward"), "CreditsCard", error))
+		return false;
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: reached the original positive ending and composed the credits with %u image or video layers", drawn);
+
+	uint pages = 0;
+	for (uint tick = 0; tick < 2700 && pages != 255; tick += 5) {
+		int page;
+		if (!parseCoordinate(_runtime.global("credits"), page) || page < 1 || page > 8) {
+			error.message = "The original credits have an invalid page";
+			return false;
+		}
+		pages |= 1U << (page - 1);
+		if (pages != 255 && (!waitTicks(5) || !deliverPending())) {
+			error = _eventError;
+			return false;
+		}
+	}
+	if (pages != 255) {
+		error.message = "The original positive ending did not display all eight credits pages";
+		return false;
+	}
+	debug(1, "Alida: displayed all eight original ending credits pages");
+	if (!clickControl("ok", "mouseDown", error) || activeCard() != "StartCard")
+		return false;
+	debug(1, "Alida: returned to the original start menu after the positive ending");
+	return true;
+}
+
 bool BootstrapHost::verifyStudyPrison(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -3071,6 +3133,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				passed = host.verifyMoonPuzzle(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth")
 				passed = host.verifyLightPuzzle(frame, projectorData, error);
+			else if (host.activeCard() == "planetCentre" && verifyMoon && ConfMan.getInt("save_slot") == 11)
+				passed = host.verifyGoodEnding(frame, projectorData, error);
 			else if (host.activeCard() == "planetCentre" && verifyMoon)
 				passed = host.verifyPlanetPots(frame, projectorData, error);
 			else if (host.activeCard() == "planetCentre")

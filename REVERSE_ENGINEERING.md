@@ -70,7 +70,7 @@ Il controllo `pickUpRod` (3673, `0x418397`) alterna `rod` fra 0 e 1, aggiornando
 
 La prova attraversa il sentiero dalla scogliera ai forti. Usa `forwardRight` alla biforcazione, orienta la vista verso la passerella e passa dal primo al secondo forte attraverso il tunnel. Nella card `seafortsSpherinInteract` (4963, `0x21aa98`) la maniglia `handle` (4964, `0x50b67e`) riproduce `spherinSeaFort ani F.mov`. Il decoder ha prodotto 281 fotogrammi e lo script ha ricomposto la vista originale.
 
-Il controllo diagnostico `verifyroute` usa il tasto Alt previsto dagli script originali per saltare soltanto il filmato di apertura e quello del viaggio in carrello. Il test `verifyintro` percorre le stesse interazioni e verifica anche quei due filmati. Il verificatore Windows conserva l’output del processo e il log del backend sotto la directory di prova.
+Il controllo diagnostico `verifyroute` può usare il tasto Alt previsto dagli script originali per saltare il filmato di apertura e il viaggio in carrello. Il salvataggio iniziale di `verifysave` segue invece l’apertura completa. Il test `verifyintro` percorre le stesse interazioni e verifica anche quei due filmati. Il verificatore Windows conserva l’output del processo e il log del backend sotto la directory di prova.
 
 La card `CreditsCard` (6025, `0x23d72d`) è raggiungibile da più esiti. `strummerInteract` (3644, `0x1edd5f`) può aprirla dopo l’esito legato a `Luke=11`. L’handler `mouseUp` del controllo 5983 (`0x583231`) sulla card `playPrisSeat` (5988) passa ai titoli dopo il percorso segnalato da `beenToDoor`. Per verificare il finale occorre osservare anche il ramo che precede i titoli.
 
@@ -121,3 +121,5 @@ Nel piano dei potenziometri il comando di discesa in `0x2e6f08` attende 130 unit
 Gli ascensori del Pianeta portano ai quattro tavoli NE, NW, SW e SE. Le selezioni finali `01,16,17,07` sono accettate dagli script del DVD e l’handler originale le conserva nello slot. Nello Studio i quadranti `Apos=21` e `Bpos=22` aprono la cella. Entrando si attiva il finale alternativo `playPrisSeat`.
 
 Il menu iniziale usa un file virtuale per `language.txt` quando viene scritta o riletta una preferenza salvata. ScummVM conserva la scelta per il target e, in assenza della preferenza, legge il valore disponibile nel DVD. Il comando iniziale `OpenGame` apre il selettore nativo degli slot.
+
+Il plettro usa 803 fotogrammi per ogni colpo. Nel ramo positivo il primo porta `Luke` a 7 e abilita il caveau centrale. L’animazione del secondo colpo conduce a `Luke=13` dopo la chiusura del caveau di Kivas. Il ritorno alla balconata richiama `ArinBalconyTrim F.mov`, con 1.587 fotogrammi decodificati. Le otto pagine dei titoli e il ritorno al menu vengono osservati dal verificatore.

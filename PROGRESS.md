@@ -48,8 +48,10 @@ La partita ripartita dal decimo slot ha impostato tutti e quattro i potenziometr
 
 In una finestra Windows, il selettore del menu originale ha applicato l’italiano e ha aperto il salvataggio del molo dal comando **Carica partita**. Un nuovo avvio ha riletto la lingua italiana dalla configurazione di ScummVM.
 
+La prova dall’undicesimo slot torna al caveau di Arin e raggiunge il plettro. Il primo colpo riproduce 1.122 fotogrammi della liberazione di Arin. Il secondo chiude Kivas nel caveau e ripristina il sollevatore. La prova torna alla balconata, decodifica i 1.587 fotogrammi di `ArinBalconyTrim F.mov`, attraversa tutte le otto pagine dei titoli e torna al menu iniziale. Il percorso usa i salvataggi generati dalle interazioni del DVD. Rimangono da ripetere l’intera suite dalla nuova partita con lo slot iniziale generato dopo il filmato completo e la verifica di tutte le diramazioni.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-Ripartire dall’undicesimo slot a `planetCentre` con i potenziometri `01,16,17,07`. Verificare il ritorno verso il caveau di Arin, le due azioni del plettro e il finale positivo. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)
+Ripetere il verificatore aggiornato dall’avvio fino alla balconata. Ampliare poi la copertura dei percorsi facoltativi, delle impostazioni in partita e dei sottotitoli. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)
