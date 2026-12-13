@@ -307,4 +307,29 @@ $slots = Invoke-ScummVM 'verify-peghead-slot' @('--list-saves')
 if ($slots -notmatch '(?m)^\s*8\s+Alida verification 8') {
     throw "The Peghead arrival save is missing from the launcher. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, eight save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory model, the guitar Switch and the Peghead arrival passed. Logs in $($run.FullName)."
+$peghead = Invoke-ScummVM 'verify-peghead' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=8', $target
+) -TimeoutSeconds 210
+if ($peghead -notmatch "Alida: launcher restored card 'GibsMill-trunner' with selectors '11113'" -or
+    $peghead -notmatch "Alida: player 'tempMovie' finished 'W cogs fwd F\.mov' after 337 frames" -or
+    $peghead -notmatch "Alida: player 'tempMovie' finished 'S cogs fwd F\.mov' after 337 frames" -or
+    $peghead -notmatch "Alida: player 'tempMovie' finished 'ROTA fwd 3 F\.mov' after 120 frames" -or
+    $peghead -notmatch "Alida: player 'tempMovie' finished 'N cogs fwd F\.mov' after 337 frames" -or
+    $peghead -notmatch 'Alida: set the original Peghead controllers and composed [1-9]\d* image or video layers' -or
+    $peghead -notmatch "Alida: saved and restored 'GibsMill-trunner' with the original scripts") {
+    throw "The Peghead controller sequence or its save failed. See $($run.FullName)."
+}
+$slots = Invoke-ScummVM 'verify-peghead-settings-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*9\s+Alida verification 9') {
+    throw "The Peghead settings save is missing from the launcher. See $($run.FullName)."
+}
+$conal = Invoke-ScummVM 'verify-conal' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyconal', '--save-slot=1', $target
+) -TimeoutSeconds 120
+if ($conal -notmatch "Alida: launcher restored card 'wharfSouth' with selectors '11113'" -or
+    $conal -notmatch "Alida: player 'tempMovie' finished 'conalLadder ani\.mov' after 237 frames" -or
+    $conal -notmatch 'Alida: solved the original Conal thumb controls using the original mouse drags' -or
+    $conal -notmatch "Alida: armed Arin's original vault independently of the central vault and composed [1-9]\d* image or video layers") {
+    throw "The Conal thumb controls, ladder or Arin's vault failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, nine save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory, the guitar Switch and Peghead, and Arin's vault passed. Logs in $($run.FullName)."

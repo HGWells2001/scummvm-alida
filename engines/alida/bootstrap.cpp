@@ -252,6 +252,10 @@ public:
 	bool verifyConservatoryModel(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifySwitchSetting(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyFretPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPeghead(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool enterPegheadController(const char *destination, ScriptError &error);
+	bool leavePegheadController(const char *destination, ScriptError &error);
+	bool verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -292,7 +296,9 @@ private:
 	int hitControl(const Common::Point &position, const Common::Array<uint> &order) const;
 	uint controlLayer(const ControlRecord *target) const;
 	uint controlLayer(uint index, const ControlRecord *target, uint &layer) const;
+	bool findHotspot(const Common::String &name, int &target, Common::Point &point, ScriptError &error);
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
+	bool dragControl(const Common::String &name, const Common::Point &delta, ScriptError &error);
 	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
 	bool enterFlyerCode(const char *state, const char *solution, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
@@ -693,7 +699,10 @@ uint BootstrapHost::controlLayer(uint index, const ControlRecord *target, uint &
 
 bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::String &value) {
 	if (ref.equalsIgnoreCase("mouse")) {
-		value = _system.getEventManager()->getButtonState() ? "down" : "up";
+		Common::EventManager *events = _system.getEventManager();
+		if (events->getButtonState() && !waitTicks(1))
+			return false;
+		value = events->getButtonState() ? "down" : "up";
 		return true;
 	}
 	if (ref.equalsIgnoreCase("mouseV") || ref.equalsIgnoreCase("mouseH")) {
@@ -1494,7 +1503,7 @@ int BootstrapHost::hitControl(const Common::Point &position, const Common::Array
 	return -1;
 }
 
-bool BootstrapHost::clickControl(const Common::String &name, const Common::String &message, ScriptError &error) {
+bool BootstrapHost::findHotspot(const Common::String &name, int &target, Common::Point &point, ScriptError &error) {
 	Common::Array<uint> order;
 	visibleControls(order, -1);
 	for (uint index : order) {
@@ -1508,23 +1517,60 @@ bool BootstrapHost::clickControl(const Common::String &name, const Common::Strin
 			continue;
 		const Common::Point center(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2);
 		if (hitControl(center, order) == (int)index) {
-			_pointerPosition = center;
-			return pointerMessage(index, message, error);
+			point = center;
+			target = index;
+			return true;
 		}
 
 		// View-specific hotspots can cover the center of the generic movement control.
 		for (int y = bounds.bottom - 1; y >= bounds.top; --y) {
 			for (int x = bounds.left; x < bounds.right; ++x) {
-				const Common::Point point(x, y);
-				if (hitControl(point, order) == (int)index) {
-					_pointerPosition = point;
-					return pointerMessage(index, message, error);
+				const Common::Point candidate(x, y);
+				if (hitControl(candidate, order) == (int)index) {
+					point = candidate;
+					target = index;
+					return true;
 				}
 			}
 		}
 	}
-	error.message = Common::String::format("Cannot hit visible control %s on card %s", name.c_str(), activeCard().c_str());
+	error.message = Common::String::format("Cannot hit visible control %s on card %s at view %s", name.c_str(),
+	                                      activeCard().c_str(), _runtime.global("spun").c_str());
 	return false;
+}
+
+bool BootstrapHost::clickControl(const Common::String &name, const Common::String &message, ScriptError &error) {
+	int target;
+	return findHotspot(name, target, _pointerPosition, error) && pointerMessage(target, message, error);
+}
+
+bool BootstrapHost::dragControl(const Common::String &name, const Common::Point &delta, ScriptError &error) {
+	int target;
+	Common::Point point;
+	if (!findHotspot(name, target, point, error))
+		return false;
+
+	// Use the backend's button state and let the original handler poll the move.
+	Common::EventManager *events = _system.getEventManager();
+	Common::Event event;
+	event.type = Common::EVENT_LBUTTONDOWN;
+	event.mouse = point;
+	events->pushEvent(event);
+	pumpWaitEvents();
+	if (!(events->getButtonState() & Common::EventManager::LBUTTON)) {
+		error.message = "Cannot deliver the verification mouse press";
+		return false;
+	}
+	_queuedInput.clear();
+	event.type = Common::EVENT_MOUSEMOVE;
+	event.mouse += delta;
+	events->pushEvent(event);
+	const bool moved = pointerMessage(target, "mouseDown", error);
+	event.type = Common::EVENT_LBUTTONUP;
+	events->pushEvent(event);
+	pumpWaitEvents();
+	_queuedInput.clear();
+	return moved;
 }
 
 bool BootstrapHost::followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error) {
@@ -1532,7 +1578,7 @@ bool BootstrapHost::followHotspots(const Common::Array<Common::String> &names, c
 		if (!clickControl(name, "mouseUp", error))
 			return false;
 	}
-	if (activeCard() == destination)
+	if (activeCard().equalsIgnoreCase(destination))
 		return true;
 	error.message = Common::String::format("Expected card %s after the hotspot sequence, found %s", destination, activeCard().c_str());
 	return false;
@@ -1556,7 +1602,8 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 	const char *const keys[] = {
 		"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch",
 		"jackImagerSys1", "jackImagerSys2", "jackImagerSys3", "jackImagerSys4",
-		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "fretPuzz", "TFlyerSwitch", "stone", "ball", "drum"
+		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "fretPuzz", "TFlyerSwitch", "stone", "ball", "drum",
+		"NPos", "NWPos", "WPos", "SWPos", "SPos", "rota", "gibsMillContr"
 	};
 	Common::Array<Common::String> saved;
 	for (const char *key : keys)
@@ -2113,6 +2160,128 @@ bool BootstrapHost::verifyFretPuzzle(Graphics::ManagedSurface &frame, Common::Se
 	return verifySaveRoundtrip(8, "GibsMill-trunner", error);
 }
 
+bool BootstrapHost::verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (activeCard() == "wharfSouth" && !followHotspots({"right", "forward"}, "wharfCentre", error))
+		return false;
+	if (_runtime.global("spun") == "4" && !clickControl("right", "mouseUp", error))
+		return false;
+	if (!followHotspots({"forward", "forward", "forward", "forward", "right", "forward", "forward", "forward", "left"},
+	                   "conalTunnFifth", error) ||
+	    !followHotspots(Common::Array<Common::String>(8, "forward"), "conalSuppExit", error) ||
+	    !followHotspots({"left", "down"}, "conalSuppExit down", error) ||
+	    !clickControl("uv lite button", "mouseDown", error) ||
+	    !followHotspots({"up", "left", "forward", "down", "conalPuzzle"}, "conalSuppPuzzle interact", error))
+		return false;
+
+	const struct {
+		const char *control;
+		const char *state;
+		Common::Point advance;
+	} thumbs[] = {{"thumbL", "conalPuzzL", {0, -16}}, {"thumbM", "conalPuzzM", {-16, 0}}, {"thumbR", "conalPuzzR", {0, 16}}};
+	for (const auto &thumb : thumbs) {
+		int position;
+		if (!parseCoordinate(_runtime.global(thumb.state), position) || position < 1 || position > 6) {
+			error.message = "A Conal thumb control has an invalid position";
+			return false;
+		}
+		const int direction = position <= 4 ? -1 : 1;
+		const Common::Point delta(thumb.advance.x * direction, thumb.advance.y * direction);
+		const int presses = position <= 4 ? position - 1 : 7 - position;
+		for (int press = 0; press < presses; ++press) {
+			if (!dragControl(thumb.control, delta, error))
+				return false;
+		}
+		if (_runtime.global(thumb.state) != "1") {
+			error.message = "An original Conal thumb did not reach its solution";
+			return false;
+		}
+	}
+	if (_runtime.global("conal") != "ld") {
+		error.message = "The original Conal controls did not lower the ladder";
+		return false;
+	}
+	debug(1, "Alida: solved the original Conal thumb controls using the original mouse drags");
+	if (!followHotspots({"up", "forward", "left", "forward"}, "conalLadderFirst", error) ||
+	    !followHotspots({"up", "up", "up", "forward", "forward", "up", "up", "right", "forward", "forward", "right", "door"},
+	                    "conalPrisVdoorInteract", error))
+		return false;
+	for (char bit : Common::String("01101011")) {
+		if (!clickControl(bit == '0' ? "top button" : "bottom button", "mouseDown", error))
+			return false;
+	}
+	if (_runtime.global("conalPrisStatus") != "1" || _runtime.global("vaultStatus") != "0") {
+		error.message = "The original Arin vault did not accept the code with the central vault locked";
+		return false;
+	}
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: armed Arin's original vault independently of the central vault and composed %u image or video layers", drawn);
+	return true;
+}
+
+bool BootstrapHost::enterPegheadController(const char *destination, ScriptError &error) {
+	return followHotspots({"forward 10", "forward", "forward", "forward", "forward"}, destination, error);
+}
+
+bool BootstrapHost::leavePegheadController(const char *destination, ScriptError &error) {
+	return followHotspots({"up", "right", "right", "forward", "forward", "forward", "forward", "forward", "forward 11"},
+	                      destination, error);
+}
+
+bool BootstrapHost::verifyPeghead(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"left", "forward", "right", "forward", "forward", "left", "forward"}, "GibsMill-westAisleMiddlePin", error) ||
+	    !enterPegheadController("cogsPinContrllr WM interact", error) ||
+	    !clickControl("contrllr button", "mouseDown", error))
+		return false;
+	if (_runtime.global("WPos") != "2") {
+		error.message = "The original west Peghead controller did not engage";
+		return false;
+	}
+	if (!leavePegheadController("GibsMill-westAisleMiddle", error) ||
+	    !followHotspots({"right", "forward", "left", "forward", "left"}, "GibsMill-contrllr", error) ||
+	    !clickControl("controller", "mouseDown", error) ||
+	    !clickControl("contrllr button", "mouseUp", error))
+		return false;
+	if (_runtime.global("gibsMillContr") != "2") {
+		error.message = "The Peghead controller did not power the eastern aisle";
+		return false;
+	}
+
+	if (!followHotspots({"step back L", "right", "forward", "forward"}, "GibsMill-eastAisleCentrePin", error) ||
+	    !enterPegheadController("cogsPinContrllr EC interact", error) ||
+	    !clickControl("contrllr button", "mouseDown", error) ||
+	    !leavePegheadController("GibsMill-eastAisleCentre", error) ||
+	    !followHotspots({"right", "forward", "right", "forward"}, "GibsMill-eastAisleMiddlePin", error) ||
+	    !enterPegheadController("rotaPinContrllr EM interact", error))
+		return false;
+	for (uint press = 0; press < 14 && _runtime.global("rota") != "sw"; ++press) {
+		if (!clickControl("contrllr button", "mouseDown", error))
+			return false;
+	}
+
+	if (!leavePegheadController("GibsMill-eastAisleMiddle", error) ||
+	    !followHotspots({"right", "forward", "right", "forward to Philip"}, "GibsMill-eastAisleBackPin", error) ||
+	    !enterPegheadController("cogsPinContrllr EB interact", error) ||
+	    !clickControl("contrllr button", "mouseDown", error))
+		return false;
+	if (_runtime.global("NPos") != "2" || _runtime.global("NWPos") != "1" ||
+	    _runtime.global("WPos") != "2" || _runtime.global("SWPos") != "1" ||
+	    _runtime.global("SPos") != "2" || _runtime.global("rota") != "sw") {
+		error.message = "The Peghead controllers did not reach the original guitar settings";
+		return false;
+	}
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: set the original Peghead controllers and composed %u image or video layers", drawn);
+	return verifySaveRoundtrip(9, "GibsMill-trunner", error);
+}
+
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (!followHotspots({"forward", "forward", "forward"}, "planetCentre", error) ||
 	    !followHotspots({"left", "left", "forward", "forward", "toLiteSwitch"}, "planetSwitch interactE", error))
@@ -2564,14 +2733,19 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 		debug(1, "Alida: launcher restored card '%s' with selectors '%s'", host.activeCard().c_str(), host.selectors().c_str());
 		if (verifyOnly) {
 			const bool verifyMoon = debugChannelSet(-1, kDebugVerifyMoon);
-			if (!verifyMoon && !debugChannelSet(-1, kDebugVerifyRoute))
+			const bool verifyConal = debugChannelSet(-1, kDebugVerifyConal);
+			if (!verifyMoon && !verifyConal && !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
 			saveSession = &host;
 			bool passed;
-			if (host.activeCard() == "BchamberSecond" && verifyMoon)
+			if (host.activeCard() == "GibsMill-trunner" && verifyMoon)
+				passed = host.verifyPeghead(frame, projectorData, error);
+			else if (host.activeCard() == "BchamberSecond" && verifyMoon)
 				passed = host.verifyFretPuzzle(frame, projectorData, error);
+			else if (host.activeCard() == "wharfSouth" && verifyConal)
+				passed = host.verifyArinVault(frame, projectorData, error);
 			else if (host.activeCard() == "studyTflyer" && verifyMoon)
 				passed = host.verifyConservatoryModel(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifyMoon)

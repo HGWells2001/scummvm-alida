@@ -38,8 +38,12 @@ La prova torna allo Switch con il Ballstone spostato e decodifica i 1.254 fotogr
 
 Dal settimo slot la prova rientra alla Luna, regola gli otto tasti del mobile e riproduce le due animazioni di riuscita. Il viaggio verso la paletta della chitarra decodifica 891 fotogrammi. L’ottavo slot riparte dalla banchina della paletta con il mobile aperto e le regolazioni della chitarra già verificate.
 
+La prova della paletta aziona il comando ovest prima di commutare l’alimentazione. Regola quindi il comando sud, il rotore sud-ovest e il comando nord. Il nono slot ripristina i cinque selettori e il rotore nella configurazione richiesta dal finale.
+
+Una prova separata dal molo accende la luce UV al Conal. Gli script originali ricevono i trascinamenti orizzontali e verticali e aprono la scala con il filmato di 237 fotogrammi. La prova sale al caveau di Arin e verifica il codice a otto pressioni mentre il caveau centrale è chiuso. L’ultima regressione completa ha verificato il percorso fino al modello del Conservatorio. Le tappe successive sono state eseguite dai salvataggi indicati.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-Ripartire dall’ottavo slot a `GibsMill-trunner` con `spun=1`, `fretPuzz=out` e `ball=v`. Regolare i comandi della paletta. Nel finale positivo si libera prima Arin e si ritorna alla balconata dopo la sequenza del plettro. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)
+Ripartire dal nono slot a `GibsMill-trunner` con `ball=v`, `NPos=2`, `WPos=2`, `SPos=2` e `rota=sw`. Tornare in T-Runner a FChamber, risolvere la via luminosa per il Pianeta e configurare i quattro potenziometri. Integrare poi il ramo Conal col percorso principale. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)
