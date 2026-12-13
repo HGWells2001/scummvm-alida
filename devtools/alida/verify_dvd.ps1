@@ -394,4 +394,18 @@ if ($prison -notmatch 'Alida: solved the original Study prison dials' -or
     $prison -notmatch 'Alida: reached the original prison ending and composed the credits with [1-9]\d* image or video layers') {
     throw "The Study prison device or its alternate ending failed. See $($run.FullName)."
 }
-Write-Output "The original DVD route through the four Planet potentiometers, eleven saves, the positive ending and the alternate prison ending passed. Logs in $($run.FullName)."
+$exact = Invoke-ScummVM 'verify-exact-save' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyexactsave', '--save-slot=1', $target
+) -TimeoutSeconds 65
+if ($exact -notmatch 'Alida: wrote [1-9]\d* bytes for an exact scene save' -or
+    $exact -notmatch 'Alida: exact save restored wharfCentre view 1, live water and a pending message') {
+    throw "The exact view, original media, timed message or damaged-file handling could not be verified. See $($run.FullName)."
+}
+$exactStart = Invoke-ScummVM 'verify-exact-launcher' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyload', '--save-slot=12', $target
+)
+if ($exactStart -notmatch "Alida: launcher restored card 'wharfCentre' with selectors '11113'" -or
+    $exactStart -notmatch "Alida: start player 'waterMovie' with 'wharfCentreWater1\.mov'") {
+    throw "The exact scene save did not load from a fresh ScummVM process. See $($run.FullName)."
+}
+Write-Output "The complete opening-to-positive-ending route, alternate prison ending, legacy saves and exact scene restoration passed. Logs in $($run.FullName)."

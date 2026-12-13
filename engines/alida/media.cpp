@@ -67,11 +67,32 @@ byte PlayerPlayback::mixerVolume() const {
 	return MIN<uint>(_control.playLoudness, 100) * Audio::Mixer::kMaxChannelVolume / 100;
 }
 
-bool PlayerPlayback::start(const Common::FSNode &file) {
+static bool skipSoundSamples(Audio::RewindableAudioStream &sound, uint32 ticks, bool looping) {
+	const uint samplesPerFrame = sound.isStereo() ? 2 : 1;
+	uint64 remaining = (uint64(ticks) * sound.getRate() / 600) * samplesPerFrame;
+	uint64 consumed = 0;
+	int16 samples[4096];
+	while (remaining) {
+		const int count = sound.readBuffer(samples, MIN<uint64>(remaining, ARRAYSIZE(samples)));
+		if (count <= 0) {
+			if (!looping || !consumed || !sound.rewind())
+				return false;
+			remaining %= consumed;
+			consumed = 0;
+		} else {
+			consumed += count;
+			remaining -= count;
+		}
+	}
+	return true;
+}
+
+bool PlayerPlayback::start(const Common::FSNode &file, bool restoring) {
 	stop();
 	_movie.reset();
 	_frame = nullptr;
 	_frameCount = 0;
+	_audioOffset = 0;
 
 	if (_control.mediaPath.hasSuffixIgnoreCase(".mov")) {
 		Common::ScopedPtr<Video::QuickTimeDecoder> movie(new Video::QuickTimeDecoder());
@@ -79,7 +100,9 @@ bool PlayerPlayback::start(const Common::FSNode &file) {
 			return false;
 		const Audio::Timestamp duration = movie->getDuration();
 		const uint32 durationUnits = duration.totalNumberOfFrames();
-		const uint32 start = _control.playSelection ? _control.startTime : _control.currentTime;
+		uint32 start = _control.currentTime;
+		if (_control.playSelection && (!restoring || start < _control.startTime || start >= _control.endTime))
+			start = _control.startTime;
 		if (_control.playSelection && (_control.endTime <= start || _control.endTime > durationUnits))
 			return false;
 		if (start && start != durationUnits && !movie->seek(Audio::Timestamp(0, start, duration.framerate())))
@@ -93,13 +116,14 @@ bool PlayerPlayback::start(const Common::FSNode &file) {
 		Audio::RewindableAudioStream *sound = openSound(file);
 		if (!sound)
 			return false;
-		if (_control.currentTime) {
+		if (_control.currentTime && (!restoring || !skipSoundSamples(*sound, _control.currentTime, _control.looping))) {
 			delete sound;
 			return false;
 		}
+		_audioOffset = _control.currentTime;
 		Audio::AudioStream *audio = sound;
 		if (_control.looping)
-			audio = Audio::makeLoopingAudioStream(sound, 0);
+			audio = new Audio::LoopingAudioStream(sound, 0, DisposeAfterUse::YES, false);
 		const Audio::Mixer::SoundType type =
 			_control.object.name.equalsIgnoreCase("music") ? Audio::Mixer::kMusicSoundType : Audio::Mixer::kSFXSoundType;
 		_mixer.playStream(type, &_sound, audio, -1, mixerVolume());
@@ -162,7 +186,7 @@ uint32 PlayerPlayback::position() const {
 		return _control.currentTime;
 	const uint32 millis = _movie ? _movie->getTime() : _mixer.getSoundElapsedTime(_sound);
 	const uint unitsPerSecond = _movie ? _movie->getDuration().framerate() : 600;
-	return uint64(millis) * unitsPerSecond / 1000;
+	return uint64(millis) * unitsPerSecond / 1000 + _audioOffset;
 }
 
 void PlayerPlayback::updateVolume() {

@@ -63,7 +63,6 @@ public:
 			return Common::Error(Common::kWritingFailed, error.message);
 		if (stream->write(payload.getData(), payload.size()) != payload.size())
 			return Common::kWritingFailed;
-		debug(1, "Alida: wrote %u bytes through the original save script", (uint)payload.size());
 		return Common::kNoError;
 	}
 
@@ -156,7 +155,7 @@ public:
 		Common::String language;
 		const bool verifyRoute = debugChannelSet(-1, kDebugVerifyRoute) || debugChannelSet(-1, kDebugVerifyMoon) ||
 		                         debugChannelSet(-1, kDebugVerifyConal) || debugChannelSet(-1, kDebugVerifyTurret) ||
-		                         debugChannelSet(-1, kDebugVerifyPrisonEnding);
+		                         debugChannelSet(-1, kDebugVerifyPrisonEnding) || debugChannelSet(-1, kDebugVerifyExactSave);
 		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro) || verifyRoute || debugChannelSet(-1, kDebugVerifySave);
 		const bool verifyLoad = debugChannelSet(-1, kDebugVerifyLoad) ||
 		                        (verifyRoute && ConfMan.hasKey("save_slot") && ConfMan.getInt("save_slot") >= 0);

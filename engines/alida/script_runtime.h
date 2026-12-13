@@ -69,6 +69,12 @@ public:
 	MessageResult send(const Common::Array<uint> &path, const Common::String &message,
 	                   const Common::Array<Common::String> &arguments, ScriptError &error);
 	Common::String global(const Common::String &name) const;
+	const Common::StringMap &globals() const { return _globals; }
+	const Common::String &itemDelimiter() const { return _itemDelimiter; }
+	void restoreState(const Common::StringMap &globals, const Common::String &itemDelimiter) {
+		_globals = globals;
+		_itemDelimiter = itemDelimiter;
+	}
 	void setGlobal(const Common::String &name, const Common::String &value) { _globals[name] = value; }
 
 private:

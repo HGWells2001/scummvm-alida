@@ -51,7 +51,8 @@ enum {
 	kDebugVerifyMoon = 7,
 	kDebugVerifyConal = 8,
 	kDebugVerifyTurret = 9,
-	kDebugVerifyPrisonEnding = 10
+	kDebugVerifyPrisonEnding = 10,
+	kDebugVerifyExactSave = 11
 };
 
 Audio::RewindableAudioStream *openSound(const Common::FSNode &file);
@@ -64,7 +65,7 @@ public:
 	PlayerPlayback(Audio::Mixer &mixer, ControlRecord &control);
 	~PlayerPlayback();
 
-	bool start(const Common::FSNode &file);
+	bool start(const Common::FSNode &file, bool restoring = false);
 	void stop();
 	bool update();
 	void updateVolume();
@@ -81,6 +82,7 @@ private:
 	Audio::SoundHandle _sound;
 	const Graphics::Surface *_frame = nullptr;
 	uint _frameCount = 0;
+	uint32 _audioOffset = 0;
 	bool _audio = false;
 };
 

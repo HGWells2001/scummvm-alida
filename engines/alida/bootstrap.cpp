@@ -29,6 +29,7 @@
 #include "common/ptr.h"
 #include "common/random.h"
 #include "common/savefile.h"
+#include "common/serializer.h"
 #include "common/stream.h"
 #include "common/substream.h"
 #include "common/system.h"
@@ -263,10 +264,11 @@ public:
 	bool leavePegheadController(const char *destination, ScriptError &error);
 	bool verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool approachStrummer(ScriptError &error);
-	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyStudyPrison(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPrisonEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -291,7 +293,51 @@ private:
 		Common::String message;
 	};
 
+	struct SavedLocation {
+		uint32 stack;
+		uint32 card;
+
+		SavedLocation(uint32 stackIndex = 0, uint32 cardIndex = 0) : stack(stackIndex), card(cardIndex) {}
+	};
+
+	struct SavedEvent {
+		SavedLocation location;
+		uint32 remaining = 0;
+		uint32 id = 0;
+		Common::Array<uint32> objectIndexes;
+		Common::String message;
+	};
+
+	struct SessionSnapshot {
+		Common::String dvdRoot;
+		Common::StringMap settings;
+		Common::StringMap registry;
+		Common::StringMap globals;
+		Common::String delimiter;
+		Common::Array<StackData> stacks;
+		SavedLocation location;
+		Common::Array<SavedLocation> history;
+		Common::Array<SavedEvent> events;
+		uint32 nextEvent = 0;
+		uint32 ticks = 0;
+		uint32 randomSeed = 0;
+		uint16 loudness = 100;
+	};
+
 	static uint32 milliseconds(uint ticks);
+	uint32 scriptTicks() const;
+	StackData &snapshotStack(uint index);
+	uint snapshotStackIndex(const StackData *stack) const;
+	static const ObjectHeader *snapshotObject(const StackData &stack, uint index);
+	bool validLocation(const SavedLocation &location) const;
+	bool captureSnapshot(SessionSnapshot &state) const;
+	bool restoreSnapshot(SessionSnapshot &state, ScriptError &error);
+	static bool syncSnapshot(Common::Serializer &serializer, SessionSnapshot &state);
+	bool saveOriginalGame(Common::WriteStream &stream, ScriptError &error);
+	bool loadOriginalGame(Common::SeekableReadStream &stream, ScriptError &error);
+	bool saveExactGame(Common::WriteStream &stream, ScriptError &error);
+	bool loadExactGame(Common::SeekableReadStream &stream, ScriptError &error);
+
 	bool dispatch(const Common::Array<uint> &path, StackPosition position, const Common::String &message);
 	bool resolveMessageTarget(const Common::String &ref, StackPosition &position, Common::Array<uint> &path);
 	bool controlPath(StackPosition position, int control, Common::Array<uint> &path);
@@ -328,7 +374,7 @@ private:
 	PlayerPlayback *playback(const ControlRecord &control) const;
 	const Image::ImageDecoder *loadImage(const ControlRecord &control, Common::SeekableReadStream &projector);
 	bool drawPlayerFrame(Graphics::ManagedSurface &frame, const ControlRecord &control, bool playingOnly) const;
-	bool startPlayer(ControlRecord &control);
+	bool startPlayer(ControlRecord &control, bool restoring = false);
 	void resetPlayer(ControlRecord &control);
 	bool updatePlayers();
 	void pumpWaitEvents();
@@ -383,6 +429,8 @@ private:
 	bool _present = false;
 	bool _probeAltKey = false;
 	bool _saveFileOpen = false;
+	bool _legacyVerificationSave = false;
+	uint32 _tickOffset = 0;
 	Common::WriteStream *_saveOutput = nullptr;
 	Common::SeekableReadStream *_saveInput = nullptr;
 };
@@ -751,7 +799,7 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 		return true;
 	}
 	if (ref.equalsIgnoreCase("ticks")) {
-		value = Common::String::format("%u", (uint)(uint64(_system.getMillis()) * 60 / 1000));
+		value = Common::String::format("%u", scriptTicks());
 		return true;
 	}
 	if (ref.equalsIgnoreCase("altKey")) {
@@ -1047,7 +1095,371 @@ bool BootstrapHost::canSaveGame() const {
 	return canLoadGame() && _runtime.global("noMenus") == "0";
 }
 
+static const uint32 kSnapshotMagic = MKTAG('A', 'L', 'I', 'S');
+static const uint32 kMaximumSnapshotSize = 8 * 1024 * 1024;
+
+static bool syncSaveString(Common::Serializer &serializer, Common::String &value) {
+	uint32 length = value.size();
+	serializer.syncAsUint32LE(length);
+	if (length > 1024 * 1024)
+		return false;
+	if (serializer.isLoading()) {
+		Common::Array<byte> bytes(length);
+		if (length)
+			serializer.syncBytes(bytes.data(), length);
+		value = length ? Common::String(reinterpret_cast<const char *>(bytes.data()), length) : Common::String();
+	} else if (length) {
+		serializer.syncBytes(reinterpret_cast<byte *>(value.begin()), length);
+	}
+	return !serializer.err();
+}
+
+static bool syncSaveMap(Common::Serializer &serializer, Common::StringMap &map) {
+	uint32 count = map.size();
+	serializer.syncAsUint32LE(count);
+	if (count > 8192)
+		return false;
+	if (serializer.isLoading()) {
+		for (uint32 i = 0; i < count; ++i) {
+			Common::String key, value;
+			if (!syncSaveString(serializer, key) || !syncSaveString(serializer, value) ||
+			    key.size() > 4096 || map.contains(key))
+				return false;
+			map[key] = value;
+		}
+	} else {
+		for (const auto &entry : map) {
+			Common::String key = entry._key;
+			Common::String value = entry._value;
+			if (!syncSaveString(serializer, key) || !syncSaveString(serializer, value))
+				return false;
+		}
+	}
+	return !serializer.err();
+}
+
+static bool syncSaveObject(Common::Serializer &serializer, ObjectHeader &object) {
+	serializer.syncAsUint32LE(object.flags);
+	serializer.syncAsUint16LE(object.extraFlags);
+	serializer.syncAsSint16LE(object.bounds.left);
+	serializer.syncAsSint16LE(object.bounds.top);
+	serializer.syncAsSint16LE(object.bounds.right);
+	serializer.syncAsSint16LE(object.bounds.bottom);
+	return !serializer.err() && object.bounds.left <= object.bounds.right && object.bounds.top <= object.bounds.bottom;
+}
+
+uint32 BootstrapHost::scriptTicks() const {
+	return uint32(uint64(_system.getMillis()) * 60 / 1000) + _tickOffset;
+}
+
+StackData &BootstrapHost::snapshotStack(uint index) {
+	return index == 0 ? _mainStack : _substacks[index - 1];
+}
+
+uint BootstrapHost::snapshotStackIndex(const StackData *stack) const {
+	if (stack == &_mainStack)
+		return 0;
+	for (uint i = 0; i < _substacks.size(); ++i) {
+		if (stack == &_substacks[i])
+			return i + 1;
+	}
+	return _substacks.size() + 1;
+}
+
+const ObjectHeader *BootstrapHost::snapshotObject(const StackData &stack, uint index) {
+	if (!index)
+		return &stack.header.object;
+	--index;
+	if (index < stack.cards.size())
+		return &stack.cards[index].object;
+	index -= stack.cards.size();
+	return index < stack.controls.size() ? &stack.controls[index].object : nullptr;
+}
+
+bool BootstrapHost::validLocation(const SavedLocation &location) const {
+	if (location.stack > _substacks.size())
+		return false;
+	const StackData &stack = location.stack == 0 ? _mainStack : _substacks[location.stack - 1];
+	return location.card < stack.cards.size();
+}
+
+bool BootstrapHost::captureSnapshot(SessionSnapshot &state) const {
+	state.dvdRoot = _root.getPath().toString('/');
+	state.settings = _settings;
+	state.registry = _registry;
+	state.globals = _runtime.globals();
+	state.delimiter = _runtime.itemDelimiter();
+	state.location = {snapshotStackIndex(_currentStack), _currentCard};
+	state.ticks = scriptTicks();
+	state.randomSeed = _randomSource.getSeed();
+	state.loudness = _playLoudness;
+	state.nextEvent = _nextPendingId;
+	state.stacks.push_back(_mainStack);
+	for (const StackData &stack : _substacks)
+		state.stacks.push_back(stack);
+	for (uint i = 0; i < state.stacks.size(); ++i) {
+		const StackData &original = i == 0 ? _mainStack : _substacks[i - 1];
+		for (uint j = 0; j < original.controls.size(); ++j) {
+			if (original.controls[j].playing) {
+				const PlayerPlayback *player = playback(original.controls[j]);
+				if (player)
+					state.stacks[i].controls[j].currentTime = player->position();
+			}
+		}
+	}
+	for (const StackPosition &entry : _stackHistory)
+		state.history.push_back(SavedLocation(snapshotStackIndex(entry.stack), entry.card));
+	const uint32 now = _system.getMillis();
+	for (const PendingMessage &pending : _pending) {
+		SavedEvent event;
+		event.location = {snapshotStackIndex(pending.position.stack), pending.position.card};
+		if (!validLocation(event.location))
+			return false;
+		event.remaining = MAX<int32>(0, int32(pending.deadline - now));
+		event.id = pending.id;
+		event.message = pending.message;
+		const StackData &stack = *pending.position.stack;
+		const uint count = 1 + stack.cards.size() + stack.controls.size();
+		for (uint script : pending.path) {
+			const ObjectHeader *object = scriptObject(script);
+			uint index = 0;
+			while (index < count && snapshotObject(stack, index) != object)
+				++index;
+			if (index == count)
+				return false;
+			event.objectIndexes.push_back(index);
+		}
+		state.events.push_back(event);
+	}
+	return true;
+}
+
+bool BootstrapHost::syncSnapshot(Common::Serializer &serializer, SessionSnapshot &state) {
+	if (!syncSaveString(serializer, state.dvdRoot) || !syncSaveString(serializer, state.delimiter))
+		return false;
+	serializer.syncAsUint32LE(state.location.stack);
+	serializer.syncAsUint32LE(state.location.card);
+	serializer.syncAsUint32LE(state.nextEvent);
+	serializer.syncAsUint32LE(state.ticks);
+	serializer.syncAsUint32LE(state.randomSeed);
+	serializer.syncAsUint16LE(state.loudness);
+	if (!state.nextEvent || state.loudness > 100 || state.delimiter.size() != 1 ||
+	    !syncSaveMap(serializer, state.settings) || !syncSaveMap(serializer, state.registry) ||
+	    !syncSaveMap(serializer, state.globals))
+		return false;
+
+	uint32 stacks = state.stacks.size();
+	serializer.syncAsUint32LE(stacks);
+	if (stacks != state.stacks.size())
+		return false;
+	for (StackData &stack : state.stacks) {
+		uint32 cards = stack.cards.size();
+		uint32 controls = stack.controls.size();
+		serializer.syncAsUint32LE(cards);
+		serializer.syncAsUint32LE(controls);
+		if (cards != stack.cards.size() || controls != stack.controls.size() ||
+		    !syncSaveObject(serializer, stack.header.object))
+			return false;
+		for (CardRecord &card : stack.cards) {
+			if (!syncSaveObject(serializer, card.object))
+				return false;
+		}
+		for (ControlRecord &control : stack.controls) {
+			if (!syncSaveObject(serializer, control.object))
+				return false;
+			if (!syncSaveString(serializer, control.mediaPath) || !syncSaveString(serializer, control.menuText) ||
+			    !syncSaveString(serializer, control.fieldText))
+				return false;
+			if (control.kind == ControlKind::Player) {
+				serializer.syncAsByte(control.playing);
+				serializer.syncAsByte(control.looping);
+				serializer.syncAsByte(control.playSelection);
+				serializer.syncAsUint16LE(control.playLoudness);
+				serializer.syncAsUint32LE(control.currentTime);
+				serializer.syncAsUint32LE(control.startTime);
+				serializer.syncAsUint32LE(control.endTime);
+				if (control.playLoudness > 100)
+					return false;
+			}
+			serializer.syncAsByte(control.blendLevel);
+			if (control.blendLevel > 100)
+				return false;
+		}
+	}
+
+	uint32 historyCount = state.history.size();
+	serializer.syncAsUint32LE(historyCount);
+	if (historyCount > 64)
+		return false;
+	state.history.resize(historyCount);
+	for (SavedLocation &entry : state.history) {
+		serializer.syncAsUint32LE(entry.stack);
+		serializer.syncAsUint32LE(entry.card);
+	}
+
+	uint32 pendingCount = state.events.size();
+	serializer.syncAsUint32LE(pendingCount);
+	if (pendingCount > 8192)
+		return false;
+	state.events.resize(pendingCount);
+	for (SavedEvent &event : state.events) {
+		serializer.syncAsUint32LE(event.location.stack);
+		serializer.syncAsUint32LE(event.location.card);
+		serializer.syncAsUint32LE(event.remaining);
+		serializer.syncAsUint32LE(event.id);
+		if (!syncSaveString(serializer, event.message))
+			return false;
+		uint32 pathSize = event.objectIndexes.size();
+		serializer.syncAsUint32LE(pathSize);
+		if (!pathSize || pathSize > 64 || event.message.empty() || event.id >= state.nextEvent ||
+		    event.remaining > 24U * 60 * 60 * 1000)
+			return false;
+		event.objectIndexes.resize(pathSize);
+		for (uint32 &index : event.objectIndexes)
+			serializer.syncAsUint32LE(index);
+	}
+	return !serializer.err();
+}
+
+bool BootstrapHost::restoreSnapshot(SessionSnapshot &state, ScriptError &error) {
+	if (state.location.stack != 0 || !validLocation(state.location))
+		return false;
+	Common::Array<StackPosition> history;
+	for (const SavedLocation &entry : state.history) {
+		if (!validLocation(entry))
+			return false;
+		history.push_back(StackPosition(&snapshotStack(entry.stack), entry.card));
+	}
+	Common::Array<PendingMessage> pending;
+	const uint32 now = _system.getMillis();
+	for (const SavedEvent &event : state.events) {
+		if (!validLocation(event.location))
+			return false;
+		StackData &stack = snapshotStack(event.location.stack);
+		Common::Array<uint> path;
+		for (uint index : event.objectIndexes) {
+			const ObjectHeader *object = snapshotObject(stack, index);
+			uint script;
+			if (!object || !scriptId(*object, script))
+				return false;
+			path.push_back(script);
+		}
+		pending.push_back({now + event.remaining, event.id, {&stack, event.location.card}, path, event.message});
+	}
+
+	Common::String previousRoot = state.dvdRoot;
+	const Common::String currentRoot = _root.getPath().toString('/');
+	if (!previousRoot.hasSuffix("/"))
+		previousRoot += '/';
+	const auto rebasePath = [&](Common::String &value) {
+		if (previousRoot != "/" && state.dvdRoot != currentRoot && value.hasPrefixIgnoreCase(previousRoot))
+			value = currentRoot + (currentRoot.hasSuffix("/") ? "" : "/") + value.substr(previousRoot.size());
+	};
+	for (auto &entry : state.globals)
+		rebasePath(entry._value);
+	for (auto &entry : state.settings)
+		rebasePath(entry._value);
+
+	_players.clear();
+	for (uint i = 0; i < state.stacks.size(); ++i) {
+		StackData &destination = snapshotStack(i);
+		StackData &saved = state.stacks[i];
+		destination.header.object = saved.header.object;
+		for (uint j = 0; j < destination.cards.size(); ++j)
+			destination.cards[j].object = saved.cards[j].object;
+		for (uint j = 0; j < destination.controls.size(); ++j) {
+			ControlRecord &control = destination.controls[j];
+			control = saved.controls[j];
+			rebasePath(control.mediaPath);
+		}
+	}
+
+	_stackHistory = history;
+	_currentStack = &_mainStack;
+	_currentCard = state.location.card;
+	_messagePosition = {_currentStack, _currentCard};
+	_pending = pending;
+	_nextPendingId = state.nextEvent;
+	_tickOffset = state.ticks - uint32(uint64(now) * 60 / 1000);
+	_settings = state.settings;
+	_registry = state.registry;
+	_runtime.restoreState(state.globals, state.delimiter);
+	_randomSource.setSeed(state.randomSeed);
+	_playLoudness = state.loudness;
+	_queuedInput.clear();
+	_openedCard = true;
+	for (uint i = 0; i < state.stacks.size(); ++i) {
+		for (ControlRecord &control : snapshotStack(i).controls) {
+			if (control.playing && !startPlayer(control, true))
+				warning("Alida: could not resume player %s from the save", control.object.name.c_str());
+		}
+	}
+	_settings["lockScreen"] = "false";
+	return refreshFrame(error);
+}
+
+bool BootstrapHost::saveExactGame(Common::WriteStream &stream, ScriptError &error) {
+	SessionSnapshot state;
+	Common::MemoryWriteStreamDynamic data(DisposeAfterUse::YES);
+	Common::Serializer serializer(nullptr, &data);
+	if (!captureSnapshot(state) || !serializer.syncVersion(1) ||
+	    !syncSnapshot(serializer, state) || data.size() > kMaximumSnapshotSize) {
+		error.message = "Could not capture the current Alida scene";
+		return false;
+	}
+	stream.writeUint32BE(kSnapshotMagic);
+	stream.writeUint32LE(data.size());
+	if (stream.write(data.getData(), data.size()) != data.size() || stream.err())
+		return false;
+	debug(1, "Alida: wrote %u bytes for an exact scene save", (uint)data.size() + 8);
+	return true;
+}
+
+bool BootstrapHost::loadExactGame(Common::SeekableReadStream &stream, ScriptError &error) {
+	const uint32 size = stream.readUint32LE();
+	if (!size || size > kMaximumSnapshotSize || size > stream.size() - stream.pos()) {
+		error.message = "The Alida scene save has an invalid size";
+		return false;
+	}
+	Common::Array<byte> bytes(size);
+	if (stream.read(bytes.data(), size) != size) {
+		error.message = "The Alida scene save is truncated";
+		return false;
+	}
+	Common::MemoryReadStream data(bytes.data(), size);
+	Common::Serializer serializer(&data, nullptr);
+	SessionSnapshot state;
+	state.stacks.push_back(_mainStack);
+	for (const StackData &stack : _substacks)
+		state.stacks.push_back(stack);
+	if (!serializer.syncVersion(1) || serializer.getVersion() != 1) {
+		error.message = "The Alida scene save has an unsupported version";
+		return false;
+	}
+	if (!syncSnapshot(serializer, state) || data.eos() || data.pos() != data.size()) {
+		error.message = Common::String::format("The Alida scene save has invalid state at byte %lld", (long long)data.pos());
+		return false;
+	}
+	if (!restoreSnapshot(state, error)) {
+		if (error.message.empty())
+			error.message = "The Alida scene save has invalid card or message references";
+		return false;
+	}
+	return true;
+}
+
 bool BootstrapHost::saveGame(Common::WriteStream &stream, ScriptError &error) {
+	return _legacyVerificationSave ? saveOriginalGame(stream, error) : saveExactGame(stream, error);
+}
+
+bool BootstrapHost::loadGame(Common::SeekableReadStream &stream, ScriptError &error) {
+	const int64 offset = stream.pos();
+	if (stream.readUint32BE() == kSnapshotMagic)
+		return loadExactGame(stream, error);
+	return stream.seek(offset) && loadOriginalGame(stream, error);
+}
+
+bool BootstrapHost::saveOriginalGame(Common::WriteStream &stream, ScriptError &error) {
 	_saveOutput = &stream;
 	const bool ok = cardMessage("sFileWrite");
 	_saveOutput = nullptr;
@@ -1055,10 +1467,13 @@ bool BootstrapHost::saveGame(Common::WriteStream &stream, ScriptError &error) {
 		error = _eventError;
 	const bool incomplete = _saveFileOpen;
 	_saveFileOpen = false;
-	return ok && !incomplete && !stream.err();
+	if (!ok || incomplete || stream.err())
+		return false;
+	debug(1, "Alida: wrote the original save script payload");
+	return true;
 }
 
-bool BootstrapHost::loadGame(Common::SeekableReadStream &stream, ScriptError &error) {
+bool BootstrapHost::loadOriginalGame(Common::SeekableReadStream &stream, ScriptError &error) {
 	_saveInput = &stream;
 	_saveFileOpen = true;
 	Common::String payload;
@@ -1263,7 +1678,7 @@ PlayerPlayback *BootstrapHost::playback(const ControlRecord &control) const {
 	return nullptr;
 }
 
-bool BootstrapHost::startPlayer(ControlRecord &control) {
+bool BootstrapHost::startPlayer(ControlRecord &control, bool restoring) {
 	Common::FSNode file;
 	if (!resourceNode(control.mediaPath, file) || !file.exists() || file.isDirectory())
 		return false;
@@ -1274,7 +1689,7 @@ bool BootstrapHost::startPlayer(ControlRecord &control) {
 		player = created.get();
 		_players.push_back(created);
 	}
-	return player->start(file);
+	return player->start(file, restoring);
 }
 
 void BootstrapHost::resetPlayer(ControlRecord &control) {
@@ -1679,15 +2094,16 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 			error.message = "A verification save slot already exists";
 			return false;
 		}
+		_legacyVerificationSave = true;
 		const Common::Error result = g_engine->saveGameState(slot, Common::String::format("Alida verification %d", slot));
+		_legacyVerificationSave = false;
 		if (result.getCode() != Common::kNoError) {
 			error.message = result.getDesc();
 			return false;
 		}
 	} else {
-		if (!saveGame(save, error))
+		if (!saveOriginalGame(save, error))
 			return false;
-		debug(1, "Alida: wrote %u bytes through the original save script", (uint)save.size());
 	}
 
 	for (const char *key : keys)
@@ -1714,6 +2130,65 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 		}
 	}
 	debug(1, "Alida: saved and restored '%s' with the original scripts", destination);
+	return true;
+}
+
+bool BootstrapHost::verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward"}, "wharfCentre", error) || !waitTicks(18))
+		return false;
+
+	uint script;
+	Common::String waterTime, scene;
+	if (_runtime.global("spun") != "1" || !scriptId(_currentStack->cards[_currentCard].object, script) ||
+	    !getProperty(script, "currentTime of player \"waterMovie\"", waterTime) ||
+	    !getProperty(script, "filename of image \"rct\"", scene) || scene.empty() ||
+	    atoi(waterTime.c_str()) < 50 || _pending.empty()) {
+		error.message = "The exact save probe did not reach a view with live media and a timed message";
+		return false;
+	}
+	const Common::String selectors = _runtime.global("selectors");
+	const uint32 firstTimer = _pending.front().id;
+	const int slot = 12;
+	if (_system.getSavefileManager()->exists(g_engine->getSaveStateName(slot))) {
+		error.message = "The exact save verification slot already exists";
+		return false;
+	}
+	const Common::Error saved = g_engine->saveGameState(slot, "Alida exact scene verification");
+	if (saved.getCode() != Common::kNoError) {
+		error.message = saved.getDesc();
+		return false;
+	}
+	if (!clickControl("left", "mouseUp", error))
+		return false;
+	_runtime.setGlobal("selectors", "");
+	_pending.clear();
+
+	const Common::Error loaded = g_engine->loadGameState(slot);
+	if (loaded.getCode() != Common::kNoError) {
+		error.message = loaded.getDesc();
+		return false;
+	}
+	Common::String restoredTime, restoredScene;
+	if (activeCard() != "wharfCentre" || _runtime.global("spun") != "1" ||
+	    _runtime.global("selectors") != selectors || _pending.empty() || _pending.front().id != firstTimer ||
+	    !getProperty(script, "filename of image \"rct\"", restoredScene) ||
+	    restoredScene != scene ||
+	    !getProperty(script, "currentTime of player \"waterMovie\"", restoredTime) ||
+	    atoi(restoredTime.c_str()) < atoi(waterTime.c_str())) {
+		error.message = "The exact save did not restore the view, timer or movie position";
+		return false;
+	}
+
+	const byte broken[] = {'A', 'L', 'I', 'S', 16, 0, 0, 0};
+	Common::MemoryReadStream invalid(broken, sizeof(broken));
+	ScriptError expectedError;
+	if (loadGame(invalid, expectedError) || activeCard() != "wharfCentre" || _runtime.global("spun") != "1") {
+		error.message = "A truncated save changed the active view";
+		return false;
+	}
+	debug(1, "Alida: exact save restored wharfCentre view 1, live water and a pending message");
 	return true;
 }
 
@@ -3109,13 +3584,16 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			const bool verifyConal = debugChannelSet(-1, kDebugVerifyConal);
 			const bool verifyTurret = debugChannelSet(-1, kDebugVerifyTurret);
 			const bool verifyPrison = debugChannelSet(-1, kDebugVerifyPrisonEnding);
-			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !debugChannelSet(-1, kDebugVerifyRoute))
+			const bool verifySnapshot = debugChannelSet(-1, kDebugVerifyExactSave);
+			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
 			saveSession = &host;
 			bool passed;
-			if (host.activeCard() == "GibsMill-trunner" && verifyMoon && ConfMan.getInt("save_slot") == 9)
+			if (host.activeCard() == "wharfSouth" && verifySnapshot)
+				passed = host.verifyExactSave(frame, projectorData, error);
+			else if (host.activeCard() == "GibsMill-trunner" && verifyMoon && ConfMan.getInt("save_slot") == 9)
 				passed = host.verifyPotAccess(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyMoon)
 				passed = host.verifyPeghead(frame, projectorData, error);

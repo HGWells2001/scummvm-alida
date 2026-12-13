@@ -50,6 +50,8 @@ In una finestra Windows, il selettore del menu originale ha applicato l’italia
 
 La prova dall’undicesimo slot torna al caveau di Arin e raggiunge il plettro. Il primo colpo riproduce 1.122 fotogrammi della liberazione di Arin. Il secondo chiude Kivas nel caveau e ripristina il sollevatore. La prova torna alla balconata, decodifica i 1.587 fotogrammi di `ArinBalconyTrim F.mov`, attraversa tutte le otto pagine dei titoli e torna al menu iniziale. Il percorso usa i salvataggi generati dalle interazioni del DVD. Rimangono da ripetere l’intera suite dalla nuova partita con lo slot iniziale generato dopo il filmato completo e la verifica di tutte le diramazioni.
 
+Il nuovo formato degli slot salva la card, l’orientamento, lo stato degli script e i messaggi in attesa. Una prova dalla vista 1 di `wharfCentre` ricarica la stessa immagine, riprende il filmato dell’acqua dal punto salvato e ripristina il messaggio temporizzato. Un nuovo processo carica lo stesso slot. La prova rifiuta anche un file troncato lasciando la vista attiva. Il motore continua a leggere gli slot precedenti che usano gli handler originali del DVD.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa

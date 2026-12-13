@@ -58,6 +58,7 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyConal, "verifyconal", "Check the Conal thumb controls and the code for Arin's vault"},
 	{kDebugVerifyTurret, "verifyturret", "Check the original turret marbles and the sphere gate"},
 	{kDebugVerifyPrisonEnding, "verifyprisonending", "Check the Study prison device and the alternate ending"},
+	{kDebugVerifyExactSave, "verifyexactsave", "Check exact view, active media and timed messages across saving"},
 	DEBUG_CHANNEL_END
 };
 
