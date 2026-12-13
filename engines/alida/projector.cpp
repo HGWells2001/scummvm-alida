@@ -120,25 +120,19 @@ int64 findOverlay(Common::SeekableReadStream &file) {
 	return file.err() ? -1 : overlay;
 }
 
-bool readStackHeader(Common::SeekableReadStream &file, int64 offset, StackHeader &header) {
-	if (!file.seek(offset + kStackHeaderSize) || !canRead(file, 4))
+bool readObjectHeader(Common::SeekableReadStream &file, ObjectHeader &object) {
+	if (!canRead(file, 4))
 		return false;
+	object.id = file.readUint32BE();
 
-	header.offset = offset;
-	header.charset = file.readByte();
-	const byte kind = file.readByte();
 	Common::String unused;
-	if (kind != 2 || !readLegacyString(file, unused) || !canRead(file, 5) || file.readByte() != 3)
+	if (!readLegacyString(file, object.name) || !canRead(file, 4))
 		return false;
-
-	header.id = file.readUint32BE();
-	if (!readLegacyString(file, header.name) || !canRead(file, 4))
-		return false;
-
-	const uint32 flags = file.readUint32BE();
+	object.flags = file.readUint32BE();
+	const uint32 flags = object.flags;
 	if ((flags & (1u << 3)) && !skip(file, 4))
 		return false;
-	if ((flags & (1u << 4)) && !readLegacyString(file, header.script))
+	if ((flags & (1u << 4)) && !readLegacyString(file, object.script))
 		return false;
 
 	if (!canRead(file, 4))
@@ -162,7 +156,7 @@ bool readStackHeader(Common::SeekableReadStream &file, int64 offset, StackHeader
 	const uint16 height = file.readUint16BE();
 	if (!width || !height || (int)x + width > 32767 || (int)y + height > 32767)
 		return false;
-	header.bounds = Common::Rect(x, y, x + width, y + height);
+	object.bounds = Common::Rect(x, y, x + width, y + height);
 
 	if ((patterns & 0x8000) && !skipProperties(file))
 		return false;
@@ -178,10 +172,79 @@ bool readStackHeader(Common::SeekableReadStream &file, int64 offset, StackHeader
 		return false;
 	if ((patterns & 0x0400) && !skip(file, 1))
 		return false;
-	if ((patterns & 0x0100) && !readLegacyString(file, header.script, true))
+	if ((patterns & 0x0100) && !readLegacyString(file, object.script, true))
 		return false;
 
+	if ((patterns & 0x0020) && !skip(file, 1))
+		return false;
 	return !file.err();
+}
+
+bool readStackHeader(Common::SeekableReadStream &file, int64 offset, StackHeader &header) {
+	if (!file.seek(offset + kStackHeaderSize) || !canRead(file, 4))
+		return false;
+
+	header.offset = offset;
+	header.charset = file.readByte();
+	const byte kind = file.readByte();
+	Common::String unused;
+	if (kind != 2 || !readLegacyString(file, unused) || !canRead(file, 1) || file.readByte() != 3 ||
+	    !readObjectHeader(file, header.object))
+		return false;
+
+	header.bodyOffset = file.pos();
+	return true;
+}
+
+bool skipNamedProperties(Common::SeekableReadStream &file) {
+	Common::String ignored;
+	while (canRead(file, 1)) {
+		if (file.readByte() != 24)
+			return file.seek(-1, SEEK_CUR);
+		if (!readLegacyString(file, ignored) || !skipProperties(file))
+			return false;
+	}
+	return false;
+}
+
+bool seekToCards(Common::SeekableReadStream &file, const StackHeader &stack) {
+	if (!file.seek(stack.bodyOffset) || !skip(file, 8))
+		return false;
+
+	const uint32 flags = stack.object.flags;
+	Common::String ignored;
+	if ((flags & (1u << 25)) && !readLegacyString(file, ignored))
+		return false; // Title
+	if (flags & (1u << 21)) {
+		if (!canRead(file, 2))
+			return false;
+		const uint16 decorations = file.readUint16BE();
+		if ((decorations & 0x8020) == 0x0020 && !skip(file, 4))
+			return false; // Custom window shape
+	}
+	if ((flags & (1u << 24)) && !skip(file, 8))
+		return false; // Size limits
+	if (!readLegacyString(file, ignored) || !canRead(file, 2))
+		return false; // Externals and font table size
+
+	const uint16 fonts = file.readUint16BE();
+	for (uint i = 0; i < fonts; ++i) {
+		if (!skip(file, 4) || !readLegacyString(file, ignored))
+			return false;
+	}
+	if ((flags & (1u << 31)) && !readLegacyString(file, ignored))
+		return false; // External stacks
+	if ((flags & (1u << 17)) && !readLegacyString(file, ignored))
+		return false; // Menu bar
+	if (flags & (1u << 5)) {
+		for (uint i = 0; i < 3; ++i) {
+			if (!skip(file, 6) || !readLegacyString(file, ignored))
+				return false;
+		}
+		if (!skip(file, 1))
+			return false;
+	}
+	return skipNamedProperties(file);
 }
 
 } // namespace
@@ -209,6 +272,42 @@ bool readProjector(Common::SeekableReadStream &file, StackHeader &header) {
 			header = candidate;
 			return true;
 		}
+	}
+	return false;
+}
+
+bool readCards(Common::SeekableReadStream &file, const StackHeader &stack,
+               Common::Array<CardRecord> &cards, int64 &controlOffset) {
+	if (stack.bodyOffset <= stack.offset || !seekToCards(file, stack))
+		return false;
+
+	Common::Array<CardRecord> found;
+	while (canRead(file, 1)) {
+		const int64 offset = file.pos();
+		if (file.readByte() != 4) {
+			if (found.empty())
+				return false;
+
+			controlOffset = offset;
+			cards = Common::move(found);
+			return true;
+		}
+
+		CardRecord card;
+		if (!readObjectHeader(file, card.object) || !skipNamedProperties(file))
+			return false;
+
+		while (canRead(file, 1)) {
+			if (file.readByte() != 7) {
+				if (!file.seek(-1, SEEK_CUR))
+					return false;
+				break;
+			}
+			if (!canRead(file, 4))
+				return false;
+			card.controlIds.push_back(file.readUint32BE());
+		}
+		found.push_back(Common::move(card));
 	}
 	return false;
 }

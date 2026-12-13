@@ -21,6 +21,7 @@
 #ifndef ALIDA_PROJECTOR_H
 #define ALIDA_PROJECTOR_H
 
+#include "common/array.h"
 #include "common/rect.h"
 #include "common/str.h"
 
@@ -30,17 +31,32 @@ class SeekableReadStream;
 
 namespace Alida {
 
-struct StackHeader {
-	int64 offset = 0;
+struct ObjectHeader {
 	uint32 id = 0;
-	byte charset = 0;
+	uint32 flags = 0;
 	Common::String name;
 	Common::Rect bounds;
 	Common::String script;
 };
 
+struct StackHeader {
+	int64 offset = 0;
+	int64 bodyOffset = 0;
+	byte charset = 0;
+	ObjectHeader object;
+};
+
+struct CardRecord {
+	ObjectHeader object;
+	Common::Array<uint32> controlIds;
+};
+
 // Reads the root object of an unencrypted MetaCard 2.4 Windows projector.
 bool readProjector(Common::SeekableReadStream &file, StackHeader &header);
+
+// Reads the consecutive card records before the root stack's control data.
+bool readCards(Common::SeekableReadStream &file, const StackHeader &stack,
+               Common::Array<CardRecord> &cards, int64 &controlOffset);
 
 } // namespace Alida
 

@@ -19,8 +19,11 @@ La tecnologia è MetaCard 2.4, distribuita in un proiettore Revolution per Windo
 | `0x181184` | Primo byte dello script della radice. L'indice trova 76 handler `on`. |
 | `0x19e869` | Fine del record comune della radice. Seguono campi stack, tabella font e tre insiemi di proprietà con nome. |
 | `0x19ebdc` | Primo record card. Tag `0x04` e ID 1002. Il suo script contiene un handler `openCard`. |
+| `0x242d14` | Primo controllo, immagine tag `0x0e` e ID 1004. Seguono altri controlli, a partire da un pulsante tag `0x08` a `0x242da1`. |
 
-I record oggetto usano campi condizionali. I nomi legacy hanno una lunghezza a 16 bit big-endian, incluso il terminatore quando non vuoti. Gli script lunghi usano una lunghezza a 32 bit. Le proprietà legacy iniziano con conteggio e flag a 32 bit, chiavi con prefisso a 8 bit e valori con prefisso a 16 o 32 bit. I riferimenti agli oggetti e gli stati di salvataggio rimangono da ricostruire. La ricognizione ha usato il formato documentato dal runtime pubblico come riscontro e ha verificato gli offset sui byte della copia locale. [Sorgenti LiveCode di riferimento](https://github.com/livecode/livecode/tree/4606a10ea10b16d5071d0f9f263ccdd7ede8b31d/engine/src)
+Le 740 card costituiscono un blocco consecutivo. Il corpo di ogni card segue il record comune e comprende eventuali proprietà con nome, poi riferimenti in ordine. Il tag `0x07` precede ciascun ID big-endian a 32 bit. Sono stati letti 5.891 riferimenti complessivi, inclusi quelli condivisi fra più card.
+
+I record oggetto usano campi condizionali. I nomi legacy hanno una lunghezza a 16 bit big-endian, incluso il terminatore quando non vuoti. Gli script lunghi usano una lunghezza a 32 bit. Le proprietà legacy iniziano con conteggio e flag a 32 bit, chiavi con prefisso a 8 bit e valori con prefisso a 16 o 32 bit. La risoluzione dei riferimenti agli oggetti e gli stati di salvataggio rimangono da ricostruire. La ricognizione ha usato il formato documentato dal runtime pubblico come riscontro e ha verificato gli offset sui byte della copia locale. [Sorgenti LiveCode di riferimento](https://github.com/livecode/livecode/tree/4606a10ea10b16d5071d0f9f263ccdd7ede8b31d/engine/src)
 
 ## Risorse multimediali
 

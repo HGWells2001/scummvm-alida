@@ -48,13 +48,26 @@ public:
 		}
 
 		Common::Array<Handler> handlers;
-		if (!indexHandlers(stack.script, handlers)) {
-			warning("Alida: could not index the root MetaCard script (%u bytes)", stack.script.size());
+		if (!indexHandlers(stack.object.script, handlers)) {
+			warning("Alida: could not index the root MetaCard script (%u bytes)", stack.object.script.size());
 			return Common::Error(Common::kReadingFailed, "Could not index the root MetaCard script");
 		}
 
 		debug(1, "Alida: projector stack %u at %lld, %dx%d, %u script bytes, %u handlers",
-		      stack.id, (long long)stack.offset, stack.bounds.width(), stack.bounds.height(), stack.script.size(), handlers.size());
+		      stack.object.id, (long long)stack.offset, stack.object.bounds.width(), stack.object.bounds.height(), stack.object.script.size(), handlers.size());
+
+		Common::Array<CardRecord> cards;
+		int64 controlOffset;
+		if (!readCards(*stream, stack, cards, controlOffset)) {
+			warning("Alida: could not read the MetaCard card records");
+			return Common::Error(Common::kReadingFailed, "Could not read the MetaCard card records");
+		}
+
+		uint controlReferences = 0;
+		for (const CardRecord &card : cards)
+			controlReferences += card.controlIds.size();
+		debug(1, "Alida: read %u cards and %u control references; control data starts at %lld",
+		      cards.size(), controlReferences, (long long)controlOffset);
 		if (debugChannelSet(-1, kDebugVerifyData))
 			return verifyMedia(root) ? Common::kNoError : Common::kReadingFailed;
 

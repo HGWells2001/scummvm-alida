@@ -56,7 +56,58 @@ class AlidaProjectorTestSuite : public CxxTest::TestSuite {
 		memcpy(root + 35, "test", 4);
 	}
 
+	uint addCard(byte (&data)[1024], uint offset, uint32 id, uint32 control) {
+		data[offset] = 4;
+		byte *object = data + offset + 1;
+		WRITE_BE_UINT32(object, id);
+		WRITE_BE_UINT16(object + 20, 320);
+		WRITE_BE_UINT16(object + 22, 200);
+		object[24] = 7;
+		WRITE_BE_UINT32(object + 25, control);
+		return offset + 30;
+	}
+
 public:
+	void testLoadsConsecutiveCardsAndControlReferences() {
+		byte data[1024];
+		makeProjector(data);
+		const uint firstOffset = kStackStart + 255 + 40 + 12;
+		const uint secondOffset = addCard(data, firstOffset, 100, 800);
+		const uint end = addCard(data, secondOffset, 101, 801);
+		data[end] = 14; // Following image record
+
+		Common::MemoryReadStream stream(data, sizeof(data));
+		Alida::StackHeader stack;
+		Common::Array<Alida::CardRecord> cards;
+		int64 controlOffset = -1;
+		TS_ASSERT(Alida::readProjector(stream, stack));
+		TS_ASSERT(Alida::readCards(stream, stack, cards, controlOffset));
+		TS_ASSERT_EQUALS(cards.size(), 2U);
+		TS_ASSERT_EQUALS(controlOffset, end);
+		if (cards.size() == 2) {
+			TS_ASSERT_EQUALS(cards[0].object.id, 100U);
+			TS_ASSERT_EQUALS(cards[1].object.id, 101U);
+			TS_ASSERT_EQUALS(cards[0].controlIds.size(), 1U);
+			if (cards[0].controlIds.size() == 1)
+				TS_ASSERT_EQUALS(cards[0].controlIds[0], 800U);
+		}
+	}
+
+	void testRejectsTruncatedCardReference() {
+		byte data[1024];
+		makeProjector(data);
+		const uint firstOffset = kStackStart + 255 + 40 + 12;
+		const uint end = addCard(data, firstOffset, 100, 800);
+		Common::MemoryReadStream stream(data, end - 2);
+		Alida::StackHeader stack;
+		Common::Array<Alida::CardRecord> cards;
+		int64 controlOffset = -1;
+		TS_ASSERT(Alida::readProjector(stream, stack));
+		TS_ASSERT(!Alida::readCards(stream, stack, cards, controlOffset));
+		TS_ASSERT(cards.empty());
+		TS_ASSERT_EQUALS(controlOffset, -1);
+	}
+
 	void testReadsOverlayWithLongScript() {
 		byte data[1024];
 		makeProjector(data);
@@ -65,11 +116,11 @@ public:
 
 		TS_ASSERT(Alida::readProjector(stream, result));
 		TS_ASSERT_EQUALS(result.offset, kStackStart);
-		TS_ASSERT_EQUALS(result.id, 42U);
-		TS_ASSERT_EQUALS(result.name, "X");
-		TS_ASSERT_EQUALS(result.bounds.width(), 640);
-		TS_ASSERT_EQUALS(result.bounds.height(), 420);
-		TS_ASSERT_EQUALS(result.script, "test");
+		TS_ASSERT_EQUALS(result.object.id, 42U);
+		TS_ASSERT_EQUALS(result.object.name, "X");
+		TS_ASSERT_EQUALS(result.object.bounds.width(), 640);
+		TS_ASSERT_EQUALS(result.object.bounds.height(), 420);
+		TS_ASSERT_EQUALS(result.object.script, "test");
 	}
 
 	void testPassesCustomPropertiesBeforeLongScript() {
@@ -87,7 +138,7 @@ public:
 		Common::MemoryReadStream stream(data, sizeof(data));
 		Alida::StackHeader result;
 		TS_ASSERT(Alida::readProjector(stream, result));
-		TS_ASSERT_EQUALS(result.script, "test");
+		TS_ASSERT_EQUALS(result.object.script, "test");
 	}
 
 	void testRejectsSignatureInsidePESection() {
@@ -104,9 +155,9 @@ public:
 		makeProjector(data);
 		Common::MemoryReadStream truncated(data, kStackStart + 255 + 38);
 		Alida::StackHeader result;
-		result.id = 99;
+		result.object.id = 99;
 		TS_ASSERT(!Alida::readProjector(truncated, result));
-		TS_ASSERT_EQUALS(result.id, 99U);
+		TS_ASSERT_EQUALS(result.object.id, 99U);
 
 		data[kStackStart + 255 + 39] = '!';
 		Common::MemoryReadStream unterminated(data, sizeof(data));
