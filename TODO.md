@@ -1,7 +1,7 @@
 # Attività di Alida
 
 1. **Struttura dello stack.** Conservare stili, proprietà e dati per la composizione grafica. Il blocco radice e i sette sottostack sono leggibili fino al marcatore finale. Verificare gli asset incorporati nei sottostack e i record estesi di altre edizioni se disponibili.
-2. **Runtime MetaCard.** Estendere il runtime oltre il primo selettore visitato a Pioneer. I cicli, le attese e i messaggi temporizzati coprono la sequenza di apertura. Servono altre funzioni e proprietà, effetti `iris` e `wipe`, altre forme di transizione e persistenza.
+2. **Runtime MetaCard.** Estendere il runtime oltre il tunnel fra Pioneer e la gola. I cicli, le attese e i messaggi temporizzati coprono la sequenza di apertura. Servono altre funzioni e proprietà, effetti `iris` e `wipe`, altre forme di transizione e persistenza.
 3. **Presentazione e input.** Estendere la composizione e gli eventi del mouse, già collegati per la prima card, a campi, grafiche, animazioni, transizioni visuali e tracce QuickTime. Stabilire come il programma originale realizza la rotazione della visuale. Verificare risoluzione e coordinate dei layer.
 4. **Media durante il gioco.** Abbinare gli script ai file, verificare durata, transizioni, loop, dissolvenze e sincronizzazione. Riprodurre dissolvenze, cue, dialoghi e sottotitoli. Le verifiche attuali coprono anche i filmati di apertura e del viaggio in carrello e l’avvio dei player ambientali lungo il percorso.
 5. **Interazioni e progressione.** Verificare ogni collegamento e meccanismo sul runtime, incluse condizioni iniziali, tentativi errati, sblocco, scene intermedie e finale.

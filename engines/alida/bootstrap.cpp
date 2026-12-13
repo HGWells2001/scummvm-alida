@@ -247,10 +247,13 @@ private:
 	void visibleControls(Common::Array<uint> &order, int parent) const;
 	bool pointerMessage(int control, const Common::String &message, ScriptError &error);
 	int hitControl(const Common::Point &position) const;
+	int hitControl(const Common::Point &position, const Common::Array<uint> &order) const;
 	uint controlLayer(const ControlRecord *target) const;
 	uint controlLayer(uint index, const ControlRecord *target, uint &layer) const;
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
 	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
+	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
+	bool verifyPioneerSelectors(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	const ObjectHeader *scriptObject(uint script) const;
 	ControlRecord *scriptControl(uint script);
 	bool refreshFrame(ScriptError &error);
@@ -1230,6 +1233,10 @@ bool BootstrapHost::readCursor(Common::SeekableReadStream &projector, Image::PNG
 int BootstrapHost::hitControl(const Common::Point &position) const {
 	Common::Array<uint> order;
 	visibleControls(order, -1);
+	return hitControl(position, order);
+}
+
+int BootstrapHost::hitControl(const Common::Point &position, const Common::Array<uint> &order) const {
 	for (uint i = order.size(); i > 0; --i) {
 		const ControlRecord &control = _currentStack->controls[order[i - 1]];
 		if (!control.object.script.empty() && !(control.object.flags & (1u << 12)) &&
@@ -1244,16 +1251,31 @@ bool BootstrapHost::clickControl(const Common::String &name, const Common::Strin
 	visibleControls(order, -1);
 	for (uint index : order) {
 		const ObjectHeader &object = _currentStack->controls[index].object;
-		if (object.name.equalsIgnoreCase(name) && !object.bounds.isEmpty()) {
-			const Common::Point center(object.bounds.left + object.bounds.width() / 2,
-			                           object.bounds.top + object.bounds.height() / 2);
-			if (hitControl(center) == (int)index) {
-				_pointerPosition = center;
-				return pointerMessage(index, message, error);
+		if (!object.name.equalsIgnoreCase(name))
+			continue;
+
+		Common::Rect bounds = object.bounds;
+		bounds.clip(Common::Rect(_frame->w, _frame->h));
+		if (bounds.isEmpty())
+			continue;
+		const Common::Point center(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2);
+		if (hitControl(center, order) == (int)index) {
+			_pointerPosition = center;
+			return pointerMessage(index, message, error);
+		}
+
+		// View-specific hotspots can cover the center of the generic movement control.
+		for (int y = bounds.bottom - 1; y >= bounds.top; --y) {
+			for (int x = bounds.left; x < bounds.right; ++x) {
+				const Common::Point point(x, y);
+				if (hitControl(point, order) == (int)index) {
+					_pointerPosition = point;
+					return pointerMessage(index, message, error);
+				}
 			}
 		}
 	}
-	error.message = "Cannot hit visible control " + name;
+	error.message = Common::String::format("Cannot hit visible control %s on card %s", name.c_str(), activeCard().c_str());
 	return false;
 }
 
@@ -1266,6 +1288,20 @@ bool BootstrapHost::followHotspots(const Common::Array<Common::String> &names, c
 		return true;
 	error.message = Common::String::format("Expected card %s after the hotspot sequence, found %s", destination, activeCard().c_str());
 	return false;
+}
+
+bool BootstrapHost::verifySelector(uint house, uint position, uint target, ScriptError &error) {
+	while (position != target) {
+		if (!clickControl(Common::String::format("pos %u", position), "mouseDown", error))
+			return false;
+		position = position % 5 + 1;
+		const Common::String state = _runtime.global("selectors");
+		if (state.size() < house || state[house - 1] != char('0' + position)) {
+			error.message = Common::String::format("House %u's selector did not reach position %u", house, position);
+			return false;
+		}
+	}
+	return true;
 }
 
 bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
@@ -1394,16 +1430,8 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: advanced Pioneer house 2's selector and composed %u image or video layers", drawn);
-	for (uint position = 2; position <= 5; ++position) {
-		if (!clickControl(Common::String::format("pos %u", position), "mouseDown", error))
-			return false;
-		const uint next = position % 5 + 1;
-		const Common::String state = _runtime.global("selectors");
-		if (state.size() < 2 || state[1] != char('0' + next)) {
-			error.message = Common::String::format("House 2's selector did not reach position %u", next);
-			return false;
-		}
-	}
+	if (!verifySelector(2, 2, 1, error))
+		return false;
 	debug(1, "Alida: cycled Pioneer house 2's selector back to position 1");
 	if (!clickControl("pickUpRod", "mouseDown", error))
 		return false;
@@ -1418,6 +1446,45 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: set Pioneer house 1's selector and retained the rod, with %u image or video layers", drawn);
+	return verifyPioneerSelectors(frame, projector, error);
+}
+
+bool BootstrapHost::verifyPioneerSelectors(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!followHotspots({"left", "left", "forward"}, "pioneerMainPathFirst", error) ||
+	    !followHotspots({"forward", "forward"}, "pioneerMainPathThird", error) ||
+	    !followHotspots({"left", "forward", "toSelector3"}, "pioneerHouse3Selctr", error) ||
+	    !verifySelector(3, 1, 4, error))
+		return false;
+	debug(1, "Alida: set Pioneer house 3's selector to position 4");
+
+	if (!followHotspots({"stepBackLeft", "right", "forward"}, "pioneerMainPathFourth", error) ||
+	    !followHotspots({"right", "forward", "forward"}, "pioneerHouse4Second", error) ||
+	    !followHotspots({"left", "toSelector4"}, "pioneerHouse4Selctr", error) ||
+	    !clickControl("boardThrow", "mouseDown", error) || !verifySelector(4, 1, 3, error))
+		return false;
+	if (_runtime.global("board") != "down") {
+		error.message = "The Pioneer house 4 panel did not open";
+		return false;
+	}
+	debug(1, "Alida: opened Pioneer house 4's panel and set its selector to position 3");
+
+	if (!followHotspots({"stepBackLeft", "left", "forward", "forward"}, "pioneerMainPathFourth", error) ||
+	    !followHotspots({"right", "forward", "forward", "left"}, "pioneerHouse5First", error) ||
+	    !followHotspots({"forward", "down"}, "pioneerHouse5Selctr", error) ||
+	    !clickControl("insertRod", "mouseUp", error) || !verifySelector(5, 3, 5, error))
+		return false;
+	if (_runtime.global("selectors") != "21435" || _runtime.global("rod") != "2") {
+		error.message = "The five Pioneer selectors or the inserted rod did not retain the required settings";
+		return false;
+	}
+	debug(1, "Alida: inserted the rod and set all five Pioneer selectors");
+
+	if (!followHotspots({"left", "left", "forward", "left", "toP->G"}, "TunnP->GEntry", error))
+		return false;
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: reached the gorge tunnel and composed %u image or video layers", drawn);
 	return true;
 }
 

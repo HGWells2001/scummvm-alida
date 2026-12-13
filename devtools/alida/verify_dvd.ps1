@@ -99,7 +99,7 @@ if ($startup -notmatch "(?m)^Alida: startup selected DVD language '[EFSI]'" -or
 }
 $intro = Invoke-ScummVM 'verify-intro' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyintro', $target
-) -TimeoutSeconds 150
+) -TimeoutSeconds 210
 if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'Alida Opening F\.mov' after 1023 frames" -or
     $intro -notmatch "Alida: opening sequence reached card 'wharfSouth'" -or
@@ -129,11 +129,17 @@ if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch "Alida: advanced Pioneer house 2's selector and composed 2 image or video layers" -or
     $intro -notmatch "Alida: cycled Pioneer house 2's selector back to position 1" -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'selector11\.mov' after 16 frames" -or
-    $intro -notmatch "Alida: set Pioneer house 1's selector and retained the rod, with 2 image or video layers") {
-    throw "The new-game script, opening movie or route to the first two Pioneer selectors failed. See $($run.FullName)."
+    $intro -notmatch "Alida: set Pioneer house 1's selector and retained the rod, with 2 image or video layers" -or
+    $intro -notmatch "Alida: set Pioneer house 3's selector to position 4" -or
+    $intro -notmatch "Alida: player 'tempMovie' finished 'boardThrow\.mov' after 62 frames" -or
+    $intro -notmatch "Alida: opened Pioneer house 4's panel and set its selector to position 3" -or
+    $intro -notmatch "Alida: player 'tempMovie' finished 'selector5rodInsert\.mov' after 9 frames" -or
+    $intro -notmatch 'Alida: inserted the rod and set all five Pioneer selectors' -or
+    $intro -notmatch 'Alida: reached the gorge tunnel and composed [1-9]\d* image or video layers') {
+    throw "The new-game script, opening movie or route to the gorge tunnel failed. See $($run.FullName)."
 }
 $house2Clips = [regex]::Matches($intro, "Alida: player 'tempMovie' finished 'selector2[1-5]\.mov' after 16 frames")
 if ($house2Clips.Count -ne 5) {
     throw "The Pioneer house 2 selector did not run all five original clips. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and navigation to the first two Pioneer selectors passed. Logs in $($run.FullName)."
+Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and all five Pioneer selectors and navigation to the gorge tunnel passed. Logs in $($run.FullName)."
