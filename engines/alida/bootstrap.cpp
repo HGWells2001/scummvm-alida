@@ -269,11 +269,12 @@ public:
 	bool enterPegheadController(const char *destination, ScriptError &error);
 	bool leavePegheadController(const char *destination, ScriptError &error);
 	bool verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
-	bool approachStrummer(ScriptError &error);
+	bool approachStrummer(ScriptError &error, bool armMainVault = false);
 	bool verifyStudyPrison(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPrisonEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyVaultFinales(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyBud(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyBudShaft(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -373,6 +374,9 @@ private:
 	bool enterFlyerCode(const char *state, const char *solution, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
 	bool verifyLogbook(ScriptError &error);
+	bool armVault(const char *state, ScriptError &error);
+	bool approachFinalVaults(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyBalconyEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool setFretSelectors(const Common::String &solution, ScriptError &error);
 	bool verifyFretCodeClue(ScriptError &error);
 	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error, bool legacy = true);
@@ -2970,11 +2974,9 @@ bool BootstrapHost::verifyArinVault(Graphics::ManagedSurface &frame, Common::See
 	    !followHotspots({"up", "up", "up", "forward", "forward", "up", "up", "right", "forward", "forward", "right", "door"},
 	                    "conalPrisVdoorInteract", error))
 		return false;
-	for (char bit : Common::String("01101011")) {
-		if (!clickControl(bit == '0' ? "top button" : "bottom button", "mouseDown", error))
-			return false;
-	}
-	if (_runtime.global("conalPrisStatus") != "1" || _runtime.global("vaultStatus") != "0") {
+	if (!armVault("conalPrisStatus", error))
+		return false;
+	if (_runtime.global("vaultStatus") != "0") {
 		error.message = "The original Arin vault did not accept the code with the central vault locked";
 		return false;
 	}
@@ -3238,7 +3240,18 @@ bool BootstrapHost::verifyTurretMarbles(Graphics::ManagedSurface &frame, Common:
 	return true;
 }
 
-bool BootstrapHost::approachStrummer(ScriptError &error) {
+bool BootstrapHost::armVault(const char *state, ScriptError &error) {
+	for (char bit : Common::String("01101011")) {
+		if (!clickControl(bit == '0' ? "top button" : "bottom button", "mouseDown", error))
+			return false;
+	}
+	if (_runtime.global(state) == "1")
+		return true;
+	error.message = Common::String::format("The original vault code was rejected on card %s", activeCard().c_str());
+	return false;
+}
+
+bool BootstrapHost::approachStrummer(ScriptError &error, bool armMainVault) {
 	if (!followHotspots({"step back left", "right", "forward", "forward", "right", "down", "down", "right"}, "conalAccessTunnThird", error) ||
 	    !followHotspots({"forward", "forward", "right", "down", "downLadder", "down", "down", "step back left", "right"},
 	                    "conalSuppRingFirst", error) ||
@@ -3254,25 +3267,42 @@ bool BootstrapHost::approachStrummer(ScriptError &error) {
 		return false;
 	if (!followHotspots({"MVault access"}, "northHallSecond", error) ||
 	    !followHotspots(Common::Array<Common::String>(4, "forward"), "mainVaultFirst", error) ||
-	    !followHotspots({"right", "forward", "forward", "forward"}, "mainVaultFourth", error) ||
+	    !followHotspots({"right", "forward"}, "mainVaultSecond", error))
+		return false;
+	if (armMainVault) {
+		if (!followHotspots({"left", "vault door"}, "mainVaultDoor interact", error) ||
+		    !armVault("vaultStatus", error) ||
+		    !followHotspots({"step back right", "right"}, "mainVaultSecond", error))
+			return false;
+		debug(1, "Alida: armed the original central vault with its two-button code");
+	}
+	if (!followHotspots({"forward", "forward"}, "mainVaultFourth", error) ||
 	    !followHotspots({"right", "MVLiftForward"}, "MVJacklift internal", error) ||
 	    !clickControl("MVJackliftButton", "mouseDown", error) ||
 	    !followHotspots({"forward"}, "strummerInteract", error))
 		return false;
-	debug(1, "Alida: reached the original strummer with Arin's vault ready");
+	if (_runtime.global("conalPrisStatus") == "1")
+		debug(1, "Alida: reached the original strummer with Arin's vault ready");
+	else
+		debug(1, "Alida: reached the original strummer with Arin's vault locked");
 	return true;
 }
 
-bool BootstrapHost::verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+bool BootstrapHost::approachFinalVaults(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector,
+                                        ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
-	if (!followHotspots({"right", "right", "right", "right"}, "planetCentre", error) ||
-	    !followHotspots(Common::Array<Common::String>(4, "forward"), "planetTRunnerSeat", error) ||
-	    !clickControl("TRunnerActivator", "mouseDown", error) ||
-	    !followHotspots({"forward", "forward", "forward", "forward", "forward"}, "northHallFifth", error) ||
-	    !followHotspots({"right", "forward", "forward", "forward", "forward"}, "northHallFirst", error) ||
-	    !followHotspots(Common::Array<Common::String>(6, "forward"), "wharfCentre", error) ||
-	    !verifyArinVault(frame, projector, error) || !approachStrummer(error) ||
+	return followHotspots({"right", "right", "right", "right"}, "planetCentre", error) &&
+	       followHotspots(Common::Array<Common::String>(4, "forward"), "planetTRunnerSeat", error) &&
+	       clickControl("TRunnerActivator", "mouseDown", error) &&
+	       followHotspots({"forward", "forward", "forward", "forward", "forward"}, "northHallFifth", error) &&
+	       followHotspots({"right", "forward", "forward", "forward", "forward"}, "northHallFirst", error) &&
+	       followHotspots(Common::Array<Common::String>(6, "forward"), "wharfCentre", error) &&
+	       verifyArinVault(frame, projector, error);
+}
+
+bool BootstrapHost::verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!approachFinalVaults(frame, projector, error) || !approachStrummer(error) ||
 	    !clickControl("strummerSwitch", "mouseDown", error))
 		return false;
 	if (_runtime.global("Luke") != "7" || _runtime.global("vaultStatus") != "1") {
@@ -3287,6 +3317,52 @@ bool BootstrapHost::verifyGoodEnding(Graphics::ManagedSurface &frame, Common::Se
 		return false;
 	}
 	debug(1, "Alida: the second original strum trapped Kivas and restored the lift");
+	return verifyBalconyEnding(frame, projector, error);
+}
+
+bool BootstrapHost::verifyVaultFinales(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!approachFinalVaults(frame, projector, error))
+		return false;
+	Common::MemoryWriteStreamDynamic snapshot(DisposeAfterUse::YES);
+	if (!saveExactGame(snapshot, error) || !approachStrummer(error, true) ||
+	    !clickControl("strummerSwitch", "mouseDown", error))
+		return false;
+	if (_runtime.global("Luke") != "13" || _runtime.global("vaultStatus") != "0") {
+		error.message = "Opening both original vaults did not trap Kivas on the first strum";
+		return false;
+	}
+	debug(1, "Alida: both original vaults opened and Arin trapped Kivas on the first strum");
+	if (!verifyBalconyEnding(frame, projector, error))
+		return false;
+
+	Common::MemoryReadStream data(snapshot.getData(), snapshot.size());
+	if (!loadGame(data, error) || !clickControl("top button", "mouseDown", error))
+		return false;
+	if (_runtime.global("conalPrisStatus") != "0") {
+		error.message = "The original Arin vault did not relock";
+		return false;
+	}
+	if (!approachStrummer(error, true) || !clickControl("strummerSwitch", "mouseDown", error))
+		return false;
+	if (_runtime.global("Luke") != "11") {
+		error.message = "Opening only the central vault did not let Kivas win";
+		return false;
+	}
+	for (uint tick = 0; tick < 4500 && activeCard() != "CreditsCard"; tick += 15) {
+		if (!waitTicks(15) || !deliverPending()) {
+			error = _eventError;
+			return false;
+		}
+	}
+	if (activeCard() != "CreditsCard") {
+		error.message = "The original Kivas ending did not reach the credits";
+		return false;
+	}
+	debug(1, "Alida: opening only the original central vault let Kivas win and reached the credits");
+	return clickControl("ok", "mouseDown", error) && activeCard() == "StartCard";
+}
+
+bool BootstrapHost::verifyBalconyEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (!followHotspots({"left", "strumLiftForward"}, "strumJacklift internal", error) ||
 	    !clickControl("MVJackliftButton", "mouseDown", error) ||
 	    !followHotspots({"forward", "left"}, "mainVaultFourth", error) ||
@@ -4058,7 +4134,9 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			const bool verifySnapshot = debugChannelSet(-1, kDebugVerifyExactSave);
 			const bool verifyBud = debugChannelSet(-1, kDebugVerifyBud);
 			const bool verifyMenus = debugChannelSet(-1, kDebugVerifyMenus);
-			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !verifyBud && !verifyMenus &&
+			const bool verifyVaultFinales = debugChannelSet(-1, kDebugVerifyVaultFinales);
+			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !verifyBud &&
+			    !verifyMenus && !verifyVaultFinales &&
 			    !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
@@ -4067,6 +4145,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			bool passed;
 			if (verifyMenus)
 				passed = host.verifyMenus(frame, projectorData, error);
+			else if (verifyVaultFinales)
+				passed = host.verifyVaultFinales(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifySnapshot)
 				passed = host.verifyExactSave(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyBud)

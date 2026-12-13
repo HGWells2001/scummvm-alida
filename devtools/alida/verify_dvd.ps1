@@ -399,6 +399,17 @@ if ($ending -notmatch "Alida: launcher restored card 'planetCentre' with selecto
     $ending -notmatch 'Alida: returned to the original start menu after the positive ending') {
     throw "The original positive ending, balcony scene, credits or return to the menu failed. See $($run.FullName)."
 }
+$vaults = Invoke-ScummVM 'verify-vault-finales' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyvaultfinales', '--save-slot=11', $target
+) -TimeoutSeconds 1250
+if ($vaults -notmatch 'Alida: armed the original central vault with its two-button code' -or
+    $vaults -notmatch 'Alida: both original vaults opened and Arin trapped Kivas on the first strum' -or
+    $vaults -notmatch 'Alida: returned to the original start menu after the positive ending' -or
+    $vaults -notmatch "Alida: reached the original strummer with Arin's vault locked" -or
+    $vaults -notmatch "Alida: player 'tempMovie' finished 'MVEndCb.mov' after 1473 frames" -or
+    $vaults -notmatch 'Alida: opening only the original central vault let Kivas win and reached the credits') {
+    throw "An original ending with the central vault enabled failed. See $($run.FullName)."
+}
 $italianConfig = Join-Path $run.FullName 'scummvm-italian.ini'
 $italianSettings = (Get-Content -LiteralPath $config -Raw) -replace "(?m)^\[$([regex]::Escape($target))\]", "[${target}]`nalida_subtitles=I"
 Set-Content -LiteralPath $italianConfig -Encoding utf8 -NoNewline -Value $italianSettings

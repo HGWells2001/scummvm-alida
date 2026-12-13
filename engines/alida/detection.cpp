@@ -61,6 +61,7 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyExactSave, "verifyexactsave", "Check exact view, active media and timed messages across saving"},
 	{kDebugVerifyBud, "verifybud", "Check the eight controls for raising the original Bud mechanism"},
 	{kDebugVerifyMenus, "verifymenus", "Check the original menus and ScummVM slot dialogs"},
+	{kDebugVerifyVaultFinales, "verifyvaultfinales", "Check the two endings that start with the central vault unlocked"},
 	DEBUG_CHANNEL_END
 };
 
