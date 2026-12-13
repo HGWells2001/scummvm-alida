@@ -228,6 +228,7 @@ public:
 	bool verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
 private:
@@ -1810,6 +1811,35 @@ bool BootstrapHost::verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::S
 	if (!followHotspots({"forward"}, "planetTrunner", error) || !compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: rode the T-Runner to the Planet and composed %u image or video layers", drawn);
+	return verifyPlanetSwitches(frame, projector, error);
+}
+
+bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!followHotspots({"forward", "forward", "forward"}, "planetCentre", error) ||
+	    !followHotspots({"left", "left", "forward", "forward", "toLiteSwitch"}, "planetSwitch interactE", error))
+		return false;
+
+	const char *switches[] = {"liteSwitchEast", "liteSwitchWest"};
+	for (const char *state : switches) {
+		if (!clickControl("open switch door", "mouseDown", error) ||
+		    !clickControl("switch button", "mouseUp", error))
+			return false;
+		if (_runtime.global(state) != "1") {
+			error.message = Common::String::format("The Planet switch %s did not turn on", state);
+			return false;
+		}
+		debug(1, "Alida: turned on the original Planet switch %s", state);
+
+		if (activeCard() == "planetSwitch interactE" &&
+		    (!followHotspots({"step back left", "right", "forward", "forward"}, "planetCentre", error) ||
+		     !followHotspots({"forward", "forward", "toLiteSwitch"}, "planetSwitch interactW", error)))
+			return false;
+	}
+
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: activated both Planet switches and composed %u image or video layers", drawn);
 	return true;
 }
 
