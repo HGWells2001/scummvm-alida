@@ -154,7 +154,7 @@ public:
 
 		ScriptError error;
 		Common::String language;
-		const bool verifyRoute = debugChannelSet(-1, kDebugVerifyRoute);
+		const bool verifyRoute = debugChannelSet(-1, kDebugVerifyRoute) || debugChannelSet(-1, kDebugVerifyMoon);
 		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro) || verifyRoute || debugChannelSet(-1, kDebugVerifySave);
 		const bool verifyLoad = debugChannelSet(-1, kDebugVerifyLoad) ||
 		                        (verifyRoute && ConfMan.hasKey("save_slot") && ConfMan.getInt("save_slot") >= 0);

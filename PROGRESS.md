@@ -28,8 +28,10 @@ Il ripristino dal launcher dello slot del molo verifica anche il ripristino dell
 
 Il quinto slot conserva i pianeti, le lampade e i progressi precedenti. Il caricamento dal launcher riparte da Jack e permette di osservare l’intera sequenza di impulsi della lampada nord-est. Il comando di Jack avvia i quattro filmati dei pianeti secondo la temporizzazione originale. Lo script sblocca il T-Flyer e la prova raggiunge l’Osservatorio dopo il filmato di salita di 687 fotogrammi.
 
+Una prova dalla zona del molo, con il canale `verifymoon`, raggiunge lo strumento della Luna. Suona entrambe le melodie attraverso i tasti originali e verifica i due cambi di stato. Il T-Runner riproduce i 696 fotogrammi del trasferimento e la prova scende nella Camera B.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-La prova dal quinto slot termina a `observFirst` (5665), con orientamento 2. Visitare il tavolo dell’Osservatorio e lo Spherin. Verificare anche la via delle Camere verso lo Studio attraverso il rompicapo musicale della Luna.
+La prova `verifymoon` termina a `BchamberSecond` (4971), con orientamento 2. Attraversare le Camere B e C, aprire il portello del T-Flyer e verificare il viaggio verso lo Studio. La prova dell’Osservatorio termina ancora a `observFirst` (5665), con orientamento 2.

@@ -258,4 +258,14 @@ if ($observatory -notmatch "Alida: launcher restored card 'jackWalkFirst' with s
     $observatory -notmatch 'Alida: reached the Observatory with [1-9]\d* image or video layers') {
     throw "The completed hut signal, Jack puzzle or Observatory trip failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, five save slots, prison signal, Planet and Mangrove puzzles, Jack and the Observatory passed. Logs in $($run.FullName)."
+$moon = Invoke-ScummVM 'verify-moon' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=1', $target
+) -TimeoutSeconds 160
+if ($moon -notmatch "Alida: launcher restored card 'wharfSouth' with selectors '11113'" -or
+    $moon -notmatch "Alida: player 'tempMovie' finished 'blackTines\.mov' after 40 frames" -or
+    $moon -notmatch 'Alida: solved both original Moon tone melodies' -or
+    $moon -notmatch "Alida: player 'tempMovie' finished 'TRunnerFC-\)SWspin&trip F\.mov' after 696 frames" -or
+    $moon -notmatch 'Alida: rode the Moon T-Runner to the Switch and composed [1-9]\d* image or video layers') {
+    throw "The Moon melodies or the T-Runner trip to the Switch failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, five save slots, Planet and Mangrove puzzles, the Observatory and the Moon route passed. Logs in $($run.FullName)."

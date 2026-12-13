@@ -247,6 +247,7 @@ public:
 	bool verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -1894,6 +1895,61 @@ bool BootstrapHost::verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::S
 	return verifyPlanetSwitches(frame, projector, error);
 }
 
+bool BootstrapHost::verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward", "right", "forward"}, "wharfTunnFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(5, "forward"), "northHallFirst", error) ||
+	    !followHotspots({"left", "forward", "forward", "right"}, "moontone", error))
+		return false;
+
+	const Common::Array<Common::String> melodies[] = {
+		{"c hi", "b", "g", "d", "e"},
+		{"c lo", "a", "g", "c#", "c hi", "d#", "f", "g#", "f#", "e"}
+	};
+	for (const Common::Array<Common::String> &melody : melodies) {
+		for (const Common::String &note : melody) {
+			if (!clickControl(note, "mouseDown", error))
+				return false;
+			Common::String paused;
+			for (uint tick = 0; tick < 180; ++tick) {
+				if (!getProperty(0, "paused of player \"tempMovie\"", paused))
+					break;
+				if (paused == "true")
+					break;
+				if (!waitTicks(1)) {
+					error = _eventError;
+					return false;
+				}
+			}
+			if (paused != "true") {
+				error.message = Common::String::format("The Moon note %s did not finish", note.c_str());
+				return false;
+			}
+		}
+
+		const char *const expected = &melody == &melodies[0] ? "down" : "out";
+		if (_runtime.global("mTone") != expected) {
+			error.message = Common::String::format("The Moon tone puzzle did not reach state %s", expected);
+			return false;
+		}
+	}
+	debug(1, "Alida: solved both original Moon tone melodies");
+
+	if (!followHotspots({"forward", "forward", "forward"}, "moonTRunnerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "switchTRunnerSeat") {
+		error.message = "The Moon T-Runner did not reach the Switch";
+		return false;
+	}
+	uint drawn;
+	if (!followHotspots({"forward"}, "BchamberSecond", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: rode the Moon T-Runner to the Switch and composed %u image or video layers", drawn);
+	return true;
+}
+
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (!followHotspots({"forward", "forward", "forward"}, "planetCentre", error) ||
 	    !followHotspots({"left", "left", "forward", "forward", "toLiteSwitch"}, "planetSwitch interactE", error))
@@ -2337,13 +2393,16 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			return MessageResult::Failed;
 		debug(1, "Alida: launcher restored card '%s' with selectors '%s'", host.activeCard().c_str(), host.selectors().c_str());
 		if (verifyOnly) {
-			if (!debugChannelSet(-1, kDebugVerifyRoute))
+			const bool verifyMoon = debugChannelSet(-1, kDebugVerifyMoon);
+			if (!verifyMoon && !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
 			saveSession = &host;
 			bool passed;
-			if (host.activeCard() == "wharfSouth")
+			if (host.activeCard() == "wharfSouth" && verifyMoon)
+				passed = host.verifyMoonPuzzle(frame, projectorData, error);
+			else if (host.activeCard() == "wharfSouth")
 				passed = host.verifyLightPuzzle(frame, projectorData, error);
 			else if (host.activeCard() == "planetCentre")
 				passed = host.verifyPlanetFlyer(frame, projectorData, error);
