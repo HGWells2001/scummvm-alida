@@ -276,6 +276,31 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("opened"), "yes");
 	}
 
+	void testRepeatReevaluatesWhileAndUntilConditions() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global counter\n"
+			"put 0 into counter\n"
+			"repeat while counter < 2\n"
+			"  put counter + 1 into counter\n"
+			"end repeat\n"
+			"repeat until counter = 5\n"
+			"  put counter + 1 into counter\n"
+			"end repeat\n"
+			"repeat while counter < 5\n"
+			"  put 99 into counter\n"
+			"end repeat\n"
+			"repeat until counter = 5\n"
+			"  put 99 into counter\n"
+			"end repeat\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("counter"), "5");
+	}
+
 	void testRepeatWithStepAndNestedExit() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);

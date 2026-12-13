@@ -333,6 +333,9 @@ private:
 		Common::String value;
 		Common::String variable;
 		uint body = 0;
+		uint conditionStart = 0;
+		uint conditionEnd = 0;
+		bool repeatWhileTrue = false;
 		double counter = 0;
 		double limit = 0;
 		double increment = 0;
@@ -815,6 +818,20 @@ bool ScriptRuntime::Invocation::condition(uint first, uint end, bool &value) {
 ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::repeat(uint first, uint end) {
 	Block block(BlockKind::Repeat, isActive(), isActive());
 	block.body = end + 1;
+	if (first + 1 < end && block.active &&
+	    (isToken(_tokens[first + 1], "while") || isToken(_tokens[first + 1], "until"))) {
+		block.conditionStart = first + 2;
+		block.conditionEnd = end;
+		block.repeatWhileTrue = isToken(_tokens[first + 1], "while");
+		bool selected;
+		if (!condition(block.conditionStart, block.conditionEnd, selected)) {
+			fail("Unsupported repeat condition", _tokens[first].offset);
+			return Flow::Error;
+		}
+		block.active = selected == block.repeatWhileTrue;
+		_blocks.push_back(block);
+		return Flow::Continue;
+	}
 	if (first + 1 < end && block.active) {
 		const uint to = findToken(_tokens, first + 4, end, "to");
 		const uint step = findToken(_tokens, to + 1, end, "step");
@@ -848,6 +865,18 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::endRepeat(uint first)
 
 	Block &block = _blocks.back();
 	if (block.active && !block.broken) {
+		if (block.conditionEnd) {
+			bool selected;
+			if (!condition(block.conditionStart, block.conditionEnd, selected)) {
+				fail("Unsupported repeat condition", _tokens[block.conditionStart - 2].offset);
+				return Flow::Error;
+			}
+			if (selected == block.repeatWhileTrue)
+				_resume = block.body;
+			else
+				_blocks.pop_back();
+			return Flow::Continue;
+		}
 		if (block.variable.empty()) {
 			_resume = block.body;
 			return Flow::Continue;

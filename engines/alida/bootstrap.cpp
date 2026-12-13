@@ -1503,6 +1503,16 @@ bool BootstrapHost::verifyPioneerSelectors(Graphics::ManagedSurface &frame, Comm
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: solved the Pioneer selectors and summoned the gorge cabin with %u image or video layers", drawn);
+	if (!followHotspots({"forward", "forward"}, "G->BWEntry", error) ||
+	    !followHotspots(tunnel, "butteWalkEntry", error))
+		return false;
+	if (_runtime.global("cab") != "1" || _runtime.global("spun") != "22") {
+		error.message = "The open gorge crossing did not retain its state at the butte walkway";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: crossed the gorge and reached the butte walkway with %u image or video layers", drawn);
 	return true;
 }
 
