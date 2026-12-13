@@ -184,4 +184,14 @@ if ($prison -notmatch "Alida: launcher restored card 'seafortsFort1First' with s
     $prison -notmatch 'Alida: completed the original timed fort prison lamp sequence') {
     throw "The prison continuation or timed lamp message failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, both save slots, launcher loading and the timed prison lamp passed. Logs in $($run.FullName)."
+$light = Invoke-ScummVM 'verify-light-puzzle' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=1', $target
+) -TimeoutSeconds 120
+if ($light -notmatch "Alida: launcher restored card 'wharfSouth' with selectors '11113'" -or
+    $light -notmatch 'Alida: reached the light puzzle controls' -or
+    $light -notmatch "Alida: player 'tempMovie' finished 'TRunnerMove&spin F\.mov' after 222 frames" -or
+    $light -notmatch "Alida: player 'tempMovie' finished 'TRunnerHatchOpen F\.mov' after 166 frames" -or
+    $light -notmatch 'Alida: solved the original light puzzle and composed [1-9]\d* image or video layers') {
+    throw "The light puzzle or its original success sequence failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, both save slots, launcher loading, prison signal and light puzzle passed. Logs in $($run.FullName)."

@@ -186,6 +186,22 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("result"), "second done");
 	}
 
+	void testWritesIndexedItemsAndPadsMissingItems() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global result\n"
+			"put \"first\" into result\n"
+			"put 3 into selected\n"
+			"put \"third\" into item selected of result\n"
+			"put \"second\" into item 2 of result\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("result"), "first,second,third");
+	}
+
 	void testItemZeroProducesAnEmptyChunk() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);

@@ -497,7 +497,7 @@ bool ScriptRuntime::Invocation::textRange(uint first, uint end, TextRange &resul
 	if (isToken(_tokens[kind], "the"))
 		++kind;
 	if (kind < end && (isToken(_tokens[kind], "char") || isToken(_tokens[kind], "character") ||
-	    isToken(_tokens[kind], "line") || isToken(_tokens[kind], "word"))) {
+	    isToken(_tokens[kind], "line") || isToken(_tokens[kind], "item") || isToken(_tokens[kind], "word"))) {
 		const uint of = findToken(_tokens, kind + 1, end, "of");
 		const uint to = findToken(_tokens, kind + 1, of, "to");
 		Common::String firstNumber, lastNumber;
@@ -514,14 +514,15 @@ bool ScriptRuntime::Invocation::textRange(uint first, uint end, TextRange &resul
 		if (!textRange(of + 1, end, result, depth + 1, writing))
 			return false;
 
-		if (isToken(_tokens[kind], "line")) {
+		if (isToken(_tokens[kind], "line") || isToken(_tokens[kind], "item")) {
+			const char delimiter = isToken(_tokens[kind], "line") ? '\n' : _runtime._itemDelimiter[0];
 			uint start = result.begin;
 			uint index = 1;
 			for (; index < (uint)beginIndex; ++index) {
-				const size_t newline = result.text.find('\n', start);
-				if (newline == Common::String::npos || newline >= result.end)
+				const size_t separator = result.text.find(delimiter, start);
+				if (separator == Common::String::npos || separator >= result.end)
 					break;
-				start = newline + 1;
+				start = separator + 1;
 			}
 			if (index < (uint)beginIndex) {
 				if (!writing) {
@@ -530,19 +531,19 @@ bool ScriptRuntime::Invocation::textRange(uint first, uint end, TextRange &resul
 				}
 				Common::String padding;
 				for (; index < (uint)beginIndex; ++index)
-					padding += '\n';
+					padding += delimiter;
 				result.text = result.text.substr(0, result.end) + padding + result.text.substr(result.end);
 				result.end += padding.size();
 				start = result.end;
 			}
 			uint finish = start;
 			for (; index <= (uint)endIndex; ++index) {
-				const size_t newline = result.text.find('\n', finish);
-				if (newline == Common::String::npos || newline >= result.end) {
+				const size_t separator = result.text.find(delimiter, finish);
+				if (separator == Common::String::npos || separator >= result.end) {
 					finish = result.end;
 					break;
 				}
-				finish = newline + (index < (uint)endIndex ? 1 : 0);
+				finish = separator + (index < (uint)endIndex ? 1 : 0);
 			}
 			result.begin = start;
 			result.end = finish;

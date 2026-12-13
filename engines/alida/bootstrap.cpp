@@ -27,6 +27,7 @@
 #include "common/fs.h"
 #include "common/memstream.h"
 #include "common/ptr.h"
+#include "common/random.h"
 #include "common/savefile.h"
 #include "common/stream.h"
 #include "common/substream.h"
@@ -226,6 +227,7 @@ public:
 	bool play(Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
 private:
@@ -326,6 +328,7 @@ private:
 	Common::Array<CachedImage> _imageCache;
 	Common::Array<Common::Event> _queuedInput;
 	Common::Point _pointerPosition;
+	Common::RandomSource _randomSource{"alida"};
 	bool _present = false;
 	bool _probeAltKey = false;
 	bool _saveFileOpen = false;
@@ -1017,6 +1020,15 @@ bool BootstrapHost::readFile(const Common::String &path, uint length, Common::St
 
 bool BootstrapHost::callFunction(uint script, const Common::String &name,
                                  const Common::Array<Common::String> &arguments, Common::String &value) {
+	if (name.equalsIgnoreCase("random") && arguments.size() == 1) {
+		char *end;
+		const char *number = arguments[0].c_str();
+		const long limit = strtol(number, &end, 10);
+		if (end == number || *end != 0 || limit < 1 || limit > 0x7fffffffL)
+			return false;
+		value = Common::String::format("%u", _randomSource.getRandomNumber(limit - 1) + 1);
+		return true;
+	}
 	if (name.equalsIgnoreCase("exists") && arguments.size() == 1) {
 		Common::String property;
 		ObjectHeader *object;
@@ -1749,6 +1761,48 @@ bool BootstrapHost::verifySeaForts(Graphics::ManagedSurface &frame, Common::Seek
 	return verifySaveRoundtrip(2, "seafortsFort1First", error);
 }
 
+bool BootstrapHost::verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	if (!followHotspots({"right", "forward", "right", "forward"}, "wharfTunnFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(5, "forward"), "northHallFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(4, "forward"), "northHallFifth", error) ||
+	    !followHotspots({"left", "forward", "forward", "right"}, "lightPuzz interact", error))
+		return false;
+	debug(1, "Alida: reached the light puzzle controls");
+
+	const struct {
+		const char *control;
+		const char *setting;
+		const char *solution;
+	} lights[] = {
+		{"leftButton", "LiteL", "2"},
+		{"middleButton", "LiteM", "9"},
+		{"rightButton", "LiteR", "6"}
+	};
+	for (const auto &light : lights) {
+		for (uint clicks = 0; _runtime.global(light.setting) != light.solution && clicks < 10; ++clicks) {
+			if (!clickControl(light.control, "mouseDown", error))
+				return false;
+		}
+		if (_runtime.global(light.setting) != light.solution) {
+			error.message = Common::String::format("The light puzzle control %s did not reach its setting", light.control);
+			return false;
+		}
+	}
+	if (_runtime.global("lightPuzz") != "out" || _runtime.global("spun") != "20") {
+		error.message = "The original light puzzle script did not accept the three lights";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: solved the original light puzzle and composed %u image or video layers", drawn);
+	return true;
+}
+
 bool BootstrapHost::verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (activeCard() != "seafortsFort1First") {
 		error.message = "The continuation needs the Sea Forts save";
@@ -1981,7 +2035,9 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
-			return host.verifyPrisonClues(frame, projectorData, error) ? MessageResult::Handled : MessageResult::Failed;
+			const bool passed = host.activeCard() == "wharfSouth" ? host.verifyLightPuzzle(frame, projectorData, error) :
+			                    host.verifyPrisonClues(frame, projectorData, error);
+			return passed ? MessageResult::Handled : MessageResult::Failed;
 		}
 	}
 
