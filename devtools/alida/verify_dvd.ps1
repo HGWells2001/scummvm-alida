@@ -275,4 +275,14 @@ $slots = Invoke-ScummVM 'verify-study-slot' @('--list-saves')
 if ($slots -notmatch '(?m)^\s*6\s+Alida verification 6') {
     throw "The Study save is missing from the launcher. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, six save slots, Planet and Mangrove puzzles, the Observatory and the trip to the Study passed. Logs in $($run.FullName)."
+$model = Invoke-ScummVM 'verify-conservatory-model' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=6', $target
+) -TimeoutSeconds 160
+if ($model -notmatch "Alida: launcher restored card 'studyTflyer' with selectors '11113'" -or
+    $model -notmatch "Alida: player 'tempMovie' finished 'ptrollerBall ani\.mov' after 15 frames" -or
+    $model -notmatch "Alida: player 'tempMovie' finished 'ballstone ani F\.mov' after 716 frames" -or
+    $model -notmatch "Alida: player 'tempMovie' finished 'conservShutterDoor ani\.mov' after 133 frames" -or
+    $model -notmatch 'Alida: solved the original Conservatory model and composed [1-9]\d* image or video layers') {
+    throw "The Conservatory model, its movie selections or its success sequence failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, six save slots, Planet and Mangrove puzzles, the Observatory, the Study and the Conservatory model passed. Logs in $($run.FullName)."

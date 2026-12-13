@@ -81,6 +81,9 @@ struct ControlRecord {
 	bool playing = false;
 	bool looping = false;
 	uint32 currentTime = 0;
+	uint32 startTime = 0;
+	uint32 endTime = 0;
+	bool playSelection = false;
 	byte blendLevel = 0;
 };
 

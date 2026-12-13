@@ -974,18 +974,27 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::line(uint first, uint
 		}
 		Block &branch = _blocks.back();
 		bool selected = branch.outer && !branch.broken && !branch.matched;
-		if (first + 1 == end) {
-			branch.last = true;
-		} else {
+		const bool elseIf = first + 1 < end && isToken(_tokens[first + 1], "if");
+		if (elseIf) {
 			const uint then = findToken(_tokens, first + 2, end, "then");
-			if (!isToken(_tokens[first + 1], "if") || then + 1 != end ||
-			    (selected && !condition(first + 2, then, selected))) {
-				fail("Expected else or else if followed by then", token.offset);
+			if (then + 1 != end || (selected && !condition(first + 2, then, selected))) {
+				fail("Expected else if followed by then", token.offset);
 				return Flow::Error;
 			}
 		}
+		branch.last = !elseIf;
 		branch.active = selected;
 		branch.matched = branch.matched || selected;
+		if (branch.last && first + 1 < end) {
+			uint next = end;
+			while (next < _tokens.size() && _tokens[next].kind == TokenKind::Newline)
+				++next;
+			// A single statement after else can also end a multiline branch.
+			if (next + 1 >= _tokens.size() || !isToken(_tokens[next], "end") || !isToken(_tokens[next + 1], "if"))
+				_blocks.pop_back();
+			if (selected)
+				return statement(first + 1, end);
+		}
 		return Flow::Continue;
 	}
 

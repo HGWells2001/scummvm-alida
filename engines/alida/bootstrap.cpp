@@ -249,6 +249,7 @@ public:
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyConservatoryModel(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -894,12 +895,24 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 			control->looping = value.equalsIgnoreCase("true");
 			return true;
 		}
-		if (control->kind == ControlKind::Player && property.equalsIgnoreCase("currentTime")) {
+		if (control->kind == ControlKind::Player && (property.equalsIgnoreCase("currentTime") ||
+		    property.equalsIgnoreCase("startTime") || property.equalsIgnoreCase("endTime"))) {
 			char *end;
 			const unsigned long ticks = strtoul(value.c_str(), &end, 10);
 			if (end == value.c_str() || *end != 0 || value.hasPrefix("-") || ticks > 0x7ffffffful)
 				return false;
-			control->currentTime = ticks;
+			if (property.equalsIgnoreCase("startTime"))
+				control->startTime = ticks;
+			else if (property.equalsIgnoreCase("endTime"))
+				control->endTime = ticks;
+			else
+				control->currentTime = ticks;
+			return true;
+		}
+		if (control->kind == ControlKind::Player && property.equalsIgnoreCase("playSelection")) {
+			if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false"))
+				return false;
+			control->playSelection = value.equalsIgnoreCase("true");
 			return true;
 		}
 		if (control->kind == ControlKind::Player && property.equalsIgnoreCase("playLoudness")) {
@@ -1973,6 +1986,43 @@ bool BootstrapHost::verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::S
 	return verifySaveRoundtrip(6, "studyTflyer", error);
 }
 
+bool BootstrapHost::verifyConservatoryModel(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward", "forward", "forward"}, "studyTflyerTPikeLast", error) ||
+	    !followHotspots(Common::Array<Common::String>(5, "forward"), "conservSouthWalk", error) ||
+	    !followHotspots({"right", "forward", "left", "forward", "to model 1"}, "conservCentralPuzzle", error))
+		return false;
+
+	const Common::String solution = "70545";
+	for (uint turn = 0; turn < solution.size() && _runtime.global("stone") != "1"; ++turn) {
+		int slot;
+		const Common::String state = _runtime.global("ptrollerPuzz");
+		if (!parseCoordinate(_runtime.global("rotary"), slot) || slot < 1 ||
+		    uint(slot) > solution.size() || state.size() != solution.size() ||
+		    state[slot - 1] < '0' || state[slot - 1] > '7') {
+			error.message = "The original Conservatory model has an invalid dial state";
+			return false;
+		}
+		const uint presses = (solution[slot - 1] - state[slot - 1] + 8) % 8;
+		for (uint press = 0; press < presses; ++press) {
+			if (!clickControl("ptrollerButton", "mouseDown", error))
+				return false;
+		}
+		if (_runtime.global("stone") != "1" && !clickControl("rotarySwitch", "mouseDown", error))
+			return false;
+	}
+	if (_runtime.global("stone") != "1" || activeCard() != "conservCentre") {
+		error.message = "The Conservatory model did not open the path into the Ballstone";
+		return false;
+	}
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: solved the original Conservatory model and composed %u image or video layers", drawn);
+	return true;
+}
+
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (!followHotspots({"forward", "forward", "forward"}, "planetCentre", error) ||
 	    !followHotspots({"left", "left", "forward", "forward", "toLiteSwitch"}, "planetSwitch interactE", error))
@@ -2430,7 +2480,9 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
 			saveSession = &host;
 			bool passed;
-			if (host.activeCard() == "wharfSouth" && verifyMoon)
+			if (host.activeCard() == "studyTflyer" && verifyMoon)
+				passed = host.verifyConservatoryModel(frame, projectorData, error);
+			else if (host.activeCard() == "wharfSouth" && verifyMoon)
 				passed = host.verifyMoonPuzzle(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth")
 				passed = host.verifyLightPuzzle(frame, projectorData, error);

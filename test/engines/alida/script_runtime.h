@@ -461,6 +461,26 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("secondValue"), "7");
 	}
 
+	void testRunsAnInlineElseInAMultilineBranch() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global result\n"
+			"if false then\n"
+			"  put 1 into result\n"
+			"else put 2 into result\n"
+			"end if\n"
+			"if true then\n"
+			"  put 3 after result\n"
+			"else put 4 after result\n"
+			"put 5 after result\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("result"), "235");
+	}
+
 	void testReportsUnsupportedCommandAndSourceLine() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);

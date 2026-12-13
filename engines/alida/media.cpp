@@ -78,9 +78,14 @@ bool PlayerPlayback::start(const Common::FSNode &file) {
 		if (!openMovie(file, *movie))
 			return false;
 		const Audio::Timestamp duration = movie->getDuration();
-		if (_control.currentTime && _control.currentTime != (uint32)duration.totalNumberOfFrames() &&
-		    !movie->seek(Audio::Timestamp(0, _control.currentTime, duration.framerate())))
+		const uint32 durationUnits = duration.totalNumberOfFrames();
+		const uint32 start = _control.playSelection ? _control.startTime : _control.currentTime;
+		if (_control.playSelection && (_control.endTime <= start || _control.endTime > durationUnits))
 			return false;
+		if (start && start != durationUnits && !movie->seek(Audio::Timestamp(0, start, duration.framerate())))
+			return false;
+		if (_control.playSelection)
+			movie->setEndTime(Audio::Timestamp(0, _control.endTime, duration.framerate()));
 		movie->setVolume(mixerVolume());
 		movie->start();
 		_movie.reset(movie.release());
@@ -130,10 +135,12 @@ bool PlayerPlayback::update() {
 	if (!_movie)
 		return false;
 	if (_movie->endOfVideo()) {
-		if (!_control.looping || !_movie->seek(Audio::Timestamp())) {
+		const Audio::Timestamp duration = _movie->getDuration();
+		const uint32 loopStart = _control.playSelection ? _control.startTime : 0;
+		if (!_control.looping || !_movie->seek(Audio::Timestamp(0, loopStart, duration.framerate()))) {
 			debug(1, "Alida: player '%s' finished '%s' after %u frames", _control.object.name.c_str(),
 			      Common::Path(_control.mediaPath, '/').getLastComponent().toString('/').c_str(), _frameCount);
-			_control.currentTime = _movie->getDuration().totalNumberOfFrames();
+			_control.currentTime = _control.playSelection ? _control.endTime : duration.totalNumberOfFrames();
 			stop();
 			return false;
 		}
