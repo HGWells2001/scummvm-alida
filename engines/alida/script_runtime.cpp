@@ -1100,8 +1100,10 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 		return Flow::Continue;
 	}
 
-	const bool exitRepeat = isToken(command, "exit") && first + 2 == end && isToken(_tokens[first + 1], "repeat");
-	if ((isToken(command, "break") && first + 1 == end) || exitRepeat) {
+	const bool exitBlock = isToken(command, "exit") && first + 2 == end;
+	const bool exitRepeat = exitBlock && isToken(_tokens[first + 1], "repeat");
+	const bool exitSwitch = exitBlock && isToken(_tokens[first + 1], "switch");
+	if ((isToken(command, "break") && first + 1 == end) || exitRepeat || exitSwitch) {
 		for (uint i = _blocks.size(); i > 0; --i) {
 			Block &block = _blocks[i - 1];
 			block.active = false;

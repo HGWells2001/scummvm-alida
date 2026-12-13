@@ -481,6 +481,30 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("result"), "235");
 	}
 
+	void testExplicitExitSwitchContinuesTheOuterRepeat() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global result\n"
+			"put empty into result\n"
+			"repeat with n = 1 to 3\n"
+			"switch\n"
+			"case true\n"
+			"if n = 2 then exit switch\n"
+			"put n after result\n"
+			"break\n"
+			"default\n"
+			"unknown\n"
+			"end switch\n"
+			"put \".\" after result\n"
+			"end repeat\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("result"), "1..3.");
+	}
+
 	void testRepeatsAnEvaluatedNumberOfTimes() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);

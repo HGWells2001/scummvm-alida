@@ -111,3 +111,5 @@ Il mobile dei tasti `fretPuzz interact` si usa a orientamento 21. Gli otto contr
 Alla paletta i controlli 1748, 1710 e 1569 impostano `WPos`, `SPos` e `NPos` a 2. Il comando principale 1672 commuta l'alimentazione verso est dopo la regolazione a ovest. Il controllo 1895 cambia `rota` da nord a sud-ovest in tre passaggi senza modificare `NWPos` e `SWPos`.
 
 Nel Conal, 2636 accende la sorgente UV. I controlli 2624 e 2626 misurano `mouseV` in direzioni opposte, mentre 2625 misura `mouseH`. L’interprete riceve gli eventi durante il polling del pulsante. Le posizioni `1,1,1` abbassano la scala. I pulsanti 2560 e 2561 inseriscono 0 e 1 nell’ordine `01101011`. La prova osserva `conalPrisStatus=1` e `vaultStatus=0`.
+
+Gli script dei tavoli planetari usano `exit switch` per uscire dalla selezione del numero di lampi. Una regressione sintetica verifica che l’uscita termini solo lo `switch` e lasci proseguire il ciclo esterno.
