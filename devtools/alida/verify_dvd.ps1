@@ -256,7 +256,7 @@ if ($slots -notmatch '(?m)^\s*5\s+Alida verification 5') {
 }
 $observatory = Invoke-ScummVM 'verify-observatory' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=5', $target
-) -TimeoutSeconds 125
+) -TimeoutSeconds 220
 if ($observatory -notmatch "Alida: launcher restored card 'jackWalkFirst' with selectors '11113'" -or
     $observatory -notmatch "Alida: played the complete northeast hut signal at Jack's window" -or
     $observatory -notmatch "Alida: player 'tempMovie' finished 'imagerSys3_12\.mov' after 258 frames" -or
@@ -265,7 +265,10 @@ if ($observatory -notmatch "Alida: launcher restored card 'jackWalkFirst' with s
     $observatory -notmatch "Alida: player 'tempSound3' finished 'imagerSys4_6\.mov' after 103 frames" -or
     $observatory -notmatch "Alida: solved Jack's original imager puzzle" -or
     $observatory -notmatch "Alida: player 'tempMovie' finished 'jackTFlyerUp S\.mov' after 687 frames" -or
-    $observatory -notmatch 'Alida: reached the Observatory with [1-9]\d* image or video layers') {
+    $observatory -notmatch 'Alida: reached the Observatory with [1-9]\d* image or video layers' -or
+    $observatory -notmatch 'Alida: displayed all eleven original Observatory table items' -or
+    $observatory -notmatch "Alida: player 'tempMovie' finished 'spherinObserv ani F\.mov' after 548 frames" -or
+    $observatory -notmatch 'Alida: played the original Observatory Spherin and composed [1-9]\d* image or video layers') {
     throw "The completed hut signal, Jack puzzle or Observatory trip failed. See $($run.FullName)."
 }
 $moon = Invoke-ScummVM 'verify-moon' @(
@@ -407,7 +410,7 @@ $exact = Invoke-ScummVM 'verify-exact-save' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyexactsave', '--save-slot=1', $target
 ) -TimeoutSeconds 65
 if ($exact -notmatch 'Alida: wrote [1-9]\d* bytes for an exact scene save' -or
-    $exact -notmatch 'Alida: exact save restored wharfCentre view 1, live water and a pending message') {
+    $exact -notmatch 'Alida: exact save restored wharfCentre view 1, live water, ambient sound and a pending message') {
     throw "The exact view, original media, timed message or damaged-file handling could not be verified. See $($run.FullName)."
 }
 $exactStart = Invoke-ScummVM 'verify-exact-launcher' @(
@@ -434,4 +437,12 @@ if ($bud -notmatch "Alida: player 'tempMovie' finished 'budUp F\.mov' after 1061
     $bud -notmatch "Alida: saved and restored 'underWalkContrllr' with the original scripts") {
     throw "The original Bud mechanism or its exact scene save failed. See $($run.FullName)."
 }
-Write-Output "The complete opening-to-positive-ending route, alternate prison ending, Bud mechanism, legacy saves and exact scene restoration passed. Logs in $($run.FullName)."
+$shaft = Invoke-ScummVM 'verify-bud-shaft' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifybud', '--save-slot=13', $target
+) -TimeoutSeconds 160
+if ($shaft -notmatch "Alida: player 'tempMovie' finished 'budLiftDown\.mov' after 718 frames" -or
+    $shaft -notmatch "Alida: player 'tempMovie' finished 'spherinBud ani F\.mov' after 633 frames" -or
+    $shaft -notmatch 'Alida: rode the original Bud lift and played its Spherin with [1-9]\d* image or video layers') {
+    throw "The original Bud lift and underground Spherin failed. See $($run.FullName)."
+}
+Write-Output "The complete opening-to-positive-ending route, alternate prison ending, Bud mechanism and lift, legacy saves and exact scene restoration passed. Logs in $($run.FullName)."

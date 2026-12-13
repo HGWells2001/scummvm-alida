@@ -58,6 +58,8 @@ Una prova nelle Mangrovie apre il diario di Juno, visita tutte le nove pagine, t
 
 La barra in partita usa le voci localizzate dello stack. Un test ripristina il molo, raggiunge il menu attraverso il messaggio `cosIdle`, cambia il volume dal menu Sonoro e apre e annulla entrambi i selettori nativi dal menu File. L’annullamento mantiene la card attiva. Le verifiche di creazione e caricamento degli slot passano dai metodi del motore.
 
+L’Osservatorio è percorribile fino alla tavola degli undici oggetti e al suo Spherin, riprodotto per tutti i 548 fotogrammi. Dallo slot del Bud sollevato è stata attraversata la discesa originale per raggiungere lo Spherin sotterraneo e riprodurne i 633 fotogrammi. Lo slot esatto del molo ripristina anche la posizione dell’audio ambientale AIFF mentre il relativo player è ancora attivo.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa

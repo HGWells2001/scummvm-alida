@@ -276,6 +276,7 @@ public:
 	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyBud(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyBudShaft(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyMenus(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -2261,13 +2262,17 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 bool BootstrapHost::verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
-	if (!followHotspots({"right", "forward"}, "wharfCentre", error) || !waitTicks(18))
+	if (!followHotspots({"right", "forward"}, "wharfCentre", error) ||
+	    !waitTicks(18) || !deliverPending() || !waitTicks(18))
 		return false;
 
 	uint script;
-	Common::String waterTime, scene;
+	Common::String waterTime, ambientTime, ambientPaused, scene;
 	if (_runtime.global("spun") != "1" || !scriptId(_currentStack->cards[_currentCard].object, script) ||
 	    !getProperty(script, "currentTime of player \"waterMovie\"", waterTime) ||
+	    !getProperty(script, "currentTime of player \"ambience\"", ambientTime) ||
+	    !getProperty(script, "paused of player \"ambience\"", ambientPaused) || ambientPaused != "false" ||
+	    atoi(ambientTime.c_str()) < 50 ||
 	    !getProperty(script, "filename of image \"rct\"", scene) || scene.empty() ||
 	    atoi(waterTime.c_str()) < 50 || _pending.empty()) {
 		error.message = "The exact save probe did not reach a view with live media and a timed message";
@@ -2295,14 +2300,17 @@ bool BootstrapHost::verifyExactSave(Graphics::ManagedSurface &frame, Common::See
 		error.message = loaded.getDesc();
 		return false;
 	}
-	Common::String restoredTime, restoredScene;
+	Common::String restoredTime, restoredAmbientTime, restoredScene;
 	if (activeCard() != "wharfCentre" || _runtime.global("spun") != "1" ||
 	    _runtime.global("selectors") != selectors || _pending.empty() || _pending.front().id != firstTimer ||
 	    !getProperty(script, "filename of image \"rct\"", restoredScene) ||
 	    restoredScene != scene ||
 	    !getProperty(script, "currentTime of player \"waterMovie\"", restoredTime) ||
-	    atoi(restoredTime.c_str()) < atoi(waterTime.c_str())) {
-		error.message = "The exact save did not restore the view, timer or movie position";
+	    atoi(restoredTime.c_str()) < atoi(waterTime.c_str()) ||
+	    !getProperty(script, "currentTime of player \"ambience\"", restoredAmbientTime) ||
+	    !getProperty(script, "paused of player \"ambience\"", ambientPaused) || ambientPaused != "false" ||
+	    atoi(restoredAmbientTime.c_str()) < atoi(ambientTime.c_str())) {
+		error.message = "The exact save did not restore the view, timer or media positions";
 		return false;
 	}
 
@@ -2313,7 +2321,7 @@ bool BootstrapHost::verifyExactSave(Graphics::ManagedSurface &frame, Common::See
 		error.message = "A truncated save changed the active view";
 		return false;
 	}
-	debug(1, "Alida: exact save restored wharfCentre view 1, live water and a pending message");
+	debug(1, "Alida: exact save restored wharfCentre view 1, live water, ambient sound and a pending message");
 	return true;
 }
 
@@ -3025,6 +3033,29 @@ bool BootstrapHost::verifyBud(Graphics::ManagedSurface &frame, Common::SeekableR
 	return verifySaveRoundtrip(13, "underWalkContrllr", error, false);
 }
 
+bool BootstrapHost::verifyBudShaft(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"left", "forward", "forward", "forward", "right", "forward"}, "underWalkBud interact", error) ||
+	    !clickControl("open bud hatchL", "mouseUp", error))
+		return false;
+	if (_runtime.global("budHatch") != "1") {
+		error.message = "The original Bud lift hatch did not open";
+		return false;
+	}
+	if (!followHotspots({"open bud hatchL"}, "underWalkBud inside", error) ||
+	    !clickControl("bud button", "mouseDown", error) ||
+	    !followHotspots(Common::Array<Common::String>(4, "forward"), "budSubAreaFirst", error) ||
+	    !followHotspots({"right", "forward", "forward", "forward", "forward", "forward", "down", "toSpherin"},
+	                    "budSubAreaSpherinInteract", error) || !clickControl("handle", "mouseDown", error))
+		return false;
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: rode the original Bud lift and played its Spherin with %u image or video layers", drawn);
+	return true;
+}
+
 bool BootstrapHost::verifyPeghead(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -3625,6 +3656,31 @@ bool BootstrapHost::verifyJackObservatory(Graphics::ManagedSurface &frame, Commo
 	if (!followHotspots({"forward"}, "observFirst", error) || !compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: reached the Observatory with %u image or video layers", drawn);
+
+	if (!followHotspots({"forward", "forward", "right", "table"}, "observTableInteract", error))
+		return false;
+	for (uint item = 1; item <= 11; ++item) {
+		if (!followHotspots({Common::String::format("item%u", item)}, "observTableItems", error))
+			return false;
+		uint script;
+		Common::String image;
+		const Common::String language = item >= 9 ? _runtime.global("subTits") : Common::String();
+		const Common::String name = Common::String::format("/ObservatoryGraphics/observTableInteract %u", item) + language + ".jpg";
+		if (!scriptId(_currentStack->cards[_currentCard].object, script) ||
+		    !getProperty(script, "filename of image \"rct\"", image) || !image.hasSuffixIgnoreCase(name) ||
+		    !compose(frame, projector, drawn, error) || !drawn) {
+			if (error.message.empty())
+				error.message = Common::String::format("The Observatory table did not display item %u", item);
+			return false;
+		}
+		if (!followHotspots({"rct"}, "observTableInteract", error))
+			return false;
+	}
+	debug(1, "Alida: displayed all eleven original Observatory table items");
+	if (!followHotspots({"leftStepBack", "left", "forward", "right", "spherin", "goSpherin"}, "observSpherinInteract", error) ||
+	    !clickControl("handle", "mouseDown", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: played the original Observatory Spherin and composed %u image or video layers", drawn);
 	return true;
 }
 
@@ -3905,6 +3961,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				passed = host.verifyExactSave(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyBud)
 				passed = host.verifyBud(frame, projectorData, error);
+			else if (host.activeCard() == "underWalkContrllr" && verifyBud)
+				passed = host.verifyBudShaft(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyMoon && ConfMan.getInt("save_slot") == 9)
 				passed = host.verifyPotAccess(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyMoon)
