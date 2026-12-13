@@ -21,13 +21,17 @@
 #include "alida/bootstrap.h"
 #include "alida/media.h"
 
+#include "common/config-manager.h"
 #include "common/debug.h"
 #include "common/events.h"
 #include "common/fs.h"
+#include "common/memstream.h"
 #include "common/ptr.h"
+#include "common/savefile.h"
 #include "common/stream.h"
 #include "common/substream.h"
 #include "common/system.h"
+#include "engines/engine.h"
 #include "engines/util.h"
 #include "graphics/cursorman.h"
 #include "graphics/managed_surface.h"
@@ -185,7 +189,7 @@ private:
 	bool _installed = false;
 };
 
-class BootstrapHost : public ScriptHost {
+class BootstrapHost : public ScriptHost, public SaveGameSession {
 public:
 	BootstrapHost(OSystem &system, const Common::FSNode &root, const Common::FSNode &projector,
 	              StackData &mainStack, Common::Array<StackData> &substacks)
@@ -202,6 +206,9 @@ public:
 	bool pathExists(const Common::String &path, bool directory, bool &exists) override;
 	bool openFile(const Common::String &path, bool open) override;
 	bool readFile(const Common::String &path, uint length, Common::String &value) override;
+	bool readFileLines(const Common::String &path, uint count, Common::String &value) override;
+	bool writeFile(const Common::String &path, const Common::String &value) override;
+	bool askFile(const Common::String &prompt, Common::String &path) override;
 	bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
 	                  Common::String &value) override;
 	bool sendMessage(uint script, const Common::String &target, const Common::String &message, uint ticks) override;
@@ -212,9 +219,10 @@ public:
 	Common::String language() const { return _runtime.global("subTits"); }
 	Common::String direction() const { return _runtime.global("dirctn"); }
 	Common::String ambience() const { return _runtime.global("ambienceOff"); }
+	Common::String selectors() const { return _runtime.global("selectors"); }
 	Common::String activeCard() const { return _currentStack->cards[_currentCard].object.name; }
 	Common::Rect stackBounds() const { return _currentStack->header.object.bounds; }
-	bool compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, uint &drawn, ScriptError &error) const;
+	bool compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, uint &drawn, ScriptError &error);
 	bool play(Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
@@ -253,6 +261,11 @@ private:
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
 	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
+	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error);
+	bool canSaveGame() const override;
+	bool canLoadGame() const override;
+	bool saveGame(Common::WriteStream &stream, ScriptError &error) override;
+	bool loadGame(Common::SeekableReadStream &stream, ScriptError &error) override;
 	bool verifySeaForts(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPioneerSelectors(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	const ObjectHeader *scriptObject(uint script) const;
@@ -261,6 +274,7 @@ private:
 	bool playVisualEffect(const Common::String &command);
 	void presentFrame();
 	PlayerPlayback *playback(const ControlRecord &control) const;
+	const Image::ImageDecoder *loadImage(const ControlRecord &control, Common::SeekableReadStream &projector);
 	bool drawPlayerFrame(Graphics::ManagedSurface &frame, const ControlRecord &control, bool playingOnly) const;
 	bool startPlayer(ControlRecord &control);
 	void resetPlayer(ControlRecord &control);
@@ -302,10 +316,19 @@ private:
 	Graphics::ManagedSurface *_frame = nullptr;
 	Common::SeekableReadStream *_displayProjector = nullptr;
 	Common::Array<Common::SharedPtr<PlayerPlayback>> _players;
+	struct CachedImage {
+		Common::String path;
+		int64 offset;
+		Common::SharedPtr<Image::ImageDecoder> decoder;
+	};
+	Common::Array<CachedImage> _imageCache;
 	Common::Array<Common::Event> _queuedInput;
 	Common::Point _pointerPosition;
 	bool _present = false;
 	bool _probeAltKey = false;
+	bool _saveFileOpen = false;
+	Common::WriteStream *_saveOutput = nullptr;
+	Common::SeekableReadStream *_saveInput = nullptr;
 };
 
 StackData *BootstrapHost::findStack(const Selector &selector) const {
@@ -814,7 +837,7 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 
 	// Presentation preferences are kept for the active session.
 	static const char *const settings[] = {
-		"lockErrorDialogs", "syncRate", "decorations", "backgroundColor", "resizable",
+		"lockErrorDialogs", "syncRate", "decorations", "backgroundColor", "resizable", "defaultFolder",
 		"dontUseQTEffects", "screenGamma", "effectRate", "backDrop", "allowInterrupts", "defaultCursor", "cursor", "style"
 	};
 	for (const char *name : settings) {
@@ -864,7 +887,97 @@ bool BootstrapHost::pathExists(const Common::String &path, bool directory, bool 
 	return true;
 }
 
+// Save scripts use a virtual filename. Only the save system supplies its streams.
+static const char kSaveScriptPath[] = "scummvm-slot.ali";
+
+bool BootstrapHost::canLoadGame() const {
+	return _openedCard && !_dispatchDepth && _currentStack == &_mainStack;
+}
+
+bool BootstrapHost::canSaveGame() const {
+	return canLoadGame() && _runtime.global("noMenus") == "0";
+}
+
+bool BootstrapHost::saveGame(Common::WriteStream &stream, ScriptError &error) {
+	_saveOutput = &stream;
+	const bool ok = cardMessage("sFileWrite");
+	_saveOutput = nullptr;
+	if (!ok)
+		error = _eventError;
+	const bool incomplete = _saveFileOpen;
+	_saveFileOpen = false;
+	return ok && !incomplete && !stream.err();
+}
+
+bool BootstrapHost::loadGame(Common::SeekableReadStream &stream, ScriptError &error) {
+	_saveInput = &stream;
+	_saveFileOpen = true;
+	Common::String payload;
+	const bool valid = readFileLines(kSaveScriptPath, 182, payload) && payload.hasPrefix("tailpiece\n");
+	_saveFileOpen = false;
+	if (!valid) {
+		_saveInput = nullptr;
+		error.message = "The save is not a complete Alida DVD save";
+		return false;
+	}
+
+	Common::MemoryReadStream data(reinterpret_cast<const byte *>(payload.c_str()), payload.size());
+	_saveInput = &data;
+	_runtime.setGlobal("sFile", kSaveScriptPath);
+	const bool ok = cardMessage("sFileLoad");
+	_saveInput = nullptr;
+	if (!ok)
+		error = _eventError;
+	const bool incomplete = _saveFileOpen;
+	_saveFileOpen = false;
+	return ok && !incomplete && !stream.err();
+}
+
+bool BootstrapHost::askFile(const Common::String &prompt, Common::String &path) {
+	if (!_saveOutput)
+		return false;
+	path = kSaveScriptPath;
+	return true;
+}
+
+bool BootstrapHost::writeFile(const Common::String &path, const Common::String &value) {
+	return _saveOutput && _saveFileOpen && path == kSaveScriptPath &&
+	       _saveOutput->write(value.c_str(), value.size()) == value.size();
+}
+
+bool BootstrapHost::readFileLines(const Common::String &path, uint count, Common::String &value) {
+	if (!_saveInput || !_saveFileOpen || path != kSaveScriptPath)
+		return false;
+
+	value.clear();
+	while (count) {
+		if (_saveInput->pos() >= _saveInput->size() || value.size() == 1048576)
+			return false;
+		const byte next = _saveInput->readByte();
+		if (_saveInput->err() || next == 0)
+			return false;
+		if (next == '\r' || next == '\n') {
+			if (next == '\r' && _saveInput->pos() < _saveInput->size()) {
+				const int64 position = _saveInput->pos();
+				if (_saveInput->readByte() != '\n' && !_saveInput->seek(position))
+					return false;
+			}
+			value += '\n';
+			--count;
+		} else {
+			value += char(next);
+		}
+	}
+	return true;
+}
+
 bool BootstrapHost::openFile(const Common::String &path, bool open) {
+	if ((_saveInput || _saveOutput) && path == kSaveScriptPath) {
+		if (_saveFileOpen == open)
+			return false;
+		_saveFileOpen = open;
+		return true;
+	}
 	if (!open) {
 		if (!_file || !_openPath.equalsIgnoreCase(path))
 			return false;
@@ -897,6 +1010,13 @@ bool BootstrapHost::readFile(const Common::String &path, uint length, Common::St
 
 bool BootstrapHost::callFunction(uint script, const Common::String &name,
                                  const Common::Array<Common::String> &arguments, Common::String &value) {
+	if (name.equalsIgnoreCase("exists") && arguments.size() == 1) {
+		Common::String property;
+		ObjectHeader *object;
+		ControlRecord *control;
+		value = resolveProperty("state of " + arguments[0], property, object, control) && object ? "true" : "false";
+		return true;
+	}
 	if (name.equalsIgnoreCase("within") && arguments.size() == 2 && arguments[0].equalsIgnoreCase("me")) {
 		const ObjectHeader *object = scriptObject(script);
 		int point[2];
@@ -1116,8 +1236,44 @@ bool BootstrapHost::drawPlayerFrame(Graphics::ManagedSurface &frame, const Contr
 	return true;
 }
 
+const Image::ImageDecoder *BootstrapHost::loadImage(const ControlRecord &control, Common::SeekableReadStream &projector) {
+	const int64 offset = control.mediaPath.empty() ? control.imageOffset : 0;
+	for (const CachedImage &image : _imageCache) {
+		if (image.path == control.mediaPath && image.offset == offset)
+			return image.decoder.get();
+	}
+
+	Common::ScopedPtr<Common::SeekableReadStream> stream;
+	Common::SharedPtr<Image::ImageDecoder> decoder;
+	if (control.mediaPath.empty()) {
+		stream.reset(new Common::SeekableSubReadStream(&projector, offset, offset + control.imageSize));
+		const uint32 compression = control.object.flags & (3u << 17 | 1u << 22);
+		if (compression == 2u << 17)
+			decoder.reset(new Image::JPEGDecoder());
+		else if (compression == 3u << 17)
+			decoder.reset(new Image::PNGDecoder());
+	} else {
+		Common::FSNode image;
+		if (resourceNode(control.mediaPath, image))
+			stream.reset(image.createReadStream());
+		if (control.mediaPath.hasSuffixIgnoreCase(".jpg") || control.mediaPath.hasSuffixIgnoreCase(".jpeg"))
+			decoder.reset(new Image::JPEGDecoder());
+		else if (control.mediaPath.hasSuffixIgnoreCase(".png"))
+			decoder.reset(new Image::PNGDecoder());
+	}
+	if (!stream || !decoder || !decoder->loadStream(*stream) || !decoder->getSurface())
+		return nullptr;
+
+	// Keep the card layers available between frames of its overlapping movies.
+	const uint maxCachedImages = 12;
+	if (_imageCache.size() == maxCachedImages)
+		_imageCache.remove_at(0);
+	_imageCache.push_back(CachedImage{control.mediaPath, offset, decoder});
+	return decoder.get();
+}
+
 bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector,
-                            uint &drawn, ScriptError &error) const {
+                            uint &drawn, ScriptError &error) {
 	frame.clear(frame.format.RGBToColor(0, 0, 0));
 	drawn = 0;
 	Common::Array<uint> order;
@@ -1132,30 +1288,11 @@ bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableRea
 		if (control.kind != ControlKind::Image || control.object.bounds.isEmpty())
 			continue;
 
-		Common::ScopedPtr<Common::SeekableReadStream> stream;
-		Image::JPEGDecoder jpeg;
-		Image::PNGDecoder png;
-		Image::ImageDecoder *decoder = nullptr;
-		if (!control.mediaPath.empty()) {
-			Common::FSNode image;
-			if (resourceNode(control.mediaPath, image))
-				stream.reset(image.createReadStream());
-			if (control.mediaPath.hasSuffixIgnoreCase(".jpg") || control.mediaPath.hasSuffixIgnoreCase(".jpeg"))
-				decoder = &jpeg;
-			else if (control.mediaPath.hasSuffixIgnoreCase(".png"))
-				decoder = &png;
-		} else if (control.imageSize) {
-			stream.reset(new Common::SeekableSubReadStream(&projector, control.imageOffset,
-			                                               control.imageOffset + control.imageSize));
-			const uint32 compression = control.object.flags & (3u << 17 | 1u << 22);
-			if (compression == 2u << 17)
-				decoder = &jpeg;
-			else if (compression == 3u << 17)
-				decoder = &png;
-		} else {
+		if (control.mediaPath.empty() && !control.imageSize)
 			continue;
-		}
-		if (!stream || !decoder || !decoder->loadStream(*stream) || !decoder->getSurface()) {
+
+		const Image::ImageDecoder *decoder = loadImage(control, projector);
+		if (!decoder) {
 			error.message = Common::String::format("Could not decode image %s on card %s",
 			                                      control.object.name.c_str(), activeCard().c_str());
 			return false;
@@ -1306,6 +1443,55 @@ bool BootstrapHost::verifySelector(uint house, uint position, uint target, Scrip
 	return true;
 }
 
+bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, ScriptError &error) {
+	const Common::String selectors = _runtime.global("selectors");
+	const Common::String rod = _runtime.global("rod");
+	const Common::String cab = _runtime.global("cab");
+	const bool native = ConfMan.hasKey("alida_verify_slots") && ConfMan.getBool("alida_verify_slots");
+	Common::MemoryWriteStreamDynamic save(DisposeAfterUse::YES);
+	if (native) {
+		const Common::String path = g_engine->getSaveStateName(slot);
+		if (_system.getSavefileManager()->exists(path)) {
+			error.message = "A verification save slot already exists";
+			return false;
+		}
+		const Common::Error result = g_engine->saveGameState(slot, Common::String::format("Alida verification %d", slot));
+		if (result.getCode() != Common::kNoError) {
+			error.message = result.getDesc();
+			return false;
+		}
+	} else {
+		if (!saveGame(save, error))
+			return false;
+		debug(1, "Alida: wrote %u bytes through the original save script", (uint)save.size());
+	}
+
+	_runtime.setGlobal("selectors", Common::String());
+	_runtime.setGlobal("rod", Common::String());
+	_runtime.setGlobal("cab", Common::String());
+	if (native) {
+		const Common::Error result = g_engine->loadGameState(slot);
+		if (result.getCode() != Common::kNoError) {
+			error.message = result.getDesc();
+			return false;
+		}
+	} else {
+		Common::MemoryReadStream data(save.getData(), save.size());
+		if (!loadGame(data, error))
+			return false;
+	}
+	if (activeCard() != destination) {
+		error.message = Common::String::format("The Alida save restored card %s instead of %s", activeCard().c_str(), destination);
+		return false;
+	}
+	if (_runtime.global("selectors") != selectors || _runtime.global("rod") != rod || _runtime.global("cab") != cab) {
+		error.message = "The original save did not preserve the inventory and puzzle state";
+		return false;
+	}
+	debug(1, "Alida: saved and restored '%s' with the original scripts", destination);
+	return true;
+}
+
 bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -1323,7 +1509,8 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		error.message = "The new-game script did not open the setup card";
 		return false;
 	}
-	const bool skipCinematics = debugChannelSet(-1, kDebugVerifyRoute);
+	const bool verifySaveOnly = debugChannelSet(-1, kDebugVerifySave);
+	const bool skipCinematics = debugChannelSet(-1, kDebugVerifyRoute) || verifySaveOnly;
 	if (skipCinematics)
 		debug(1, "Alida: route diagnostics use the original Alt-key cinematics skips");
 	_probeAltKey = skipCinematics;
@@ -1350,6 +1537,8 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		return false;
 	}
 	debug(1, "Alida: ran the first wharf idle message");
+	if (verifySaveOnly)
+		return verifySaveRoundtrip(1, "wharfSouth", error);
 	if (!clickControl("left", "mouseUp", error))
 		return false;
 	if (_runtime.global("spun") != "20" || !compose(frame, projector, drawn, error)) {
@@ -1546,7 +1735,14 @@ bool BootstrapHost::verifySeaForts(Graphics::ManagedSurface &frame, Common::Seek
 	if (!clickControl("handle", "mouseDown", error) || !compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: used the Spherin handle and composed %u image or video layers", drawn);
-	return true;
+	if (!followHotspots({"leftStepBack", "leftStepBack", "right", "right", "toLadder"},
+	                    "seafortsFort2LadderA", error) ||
+	    !followHotspots({"up", "left", "forward"}, "seafortsFort2Landing", error))
+		return false;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: climbed to the sea fort landing and composed %u image or video layers", drawn);
+	return verifySaveRoundtrip(2, "seafortsFort1First", error);
 }
 
 void BootstrapHost::presentFrame() {
@@ -1722,7 +1918,8 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Common::FSNode &projector,
                            Common::SeekableReadStream &projectorData, StackData &mainStack,
                            Common::Array<StackData> &substacks, bool verifyOnly, bool verifyIntro,
-                           Common::String &language, ScriptError &error) {
+                           Common::String &language, ScriptError &error, SaveGameSession *&saveSession,
+                           Common::SeekableReadStream *startupSave) {
 	BootstrapHost host(system, root, projector, mainStack, substacks);
 	const MessageResult result = host.start(error);
 	language = host.language();
@@ -1731,6 +1928,14 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 	debug(1, "Alida: active startup card '%s'", host.activeCard().c_str());
 	if (result != MessageResult::Handled)
 		return result;
+
+	if (startupSave) {
+		if (!static_cast<SaveGameSession &>(host).loadGame(*startupSave, error))
+			return MessageResult::Failed;
+		debug(1, "Alida: launcher restored card '%s' with selectors '%s'", host.activeCard().c_str(), host.selectors().c_str());
+		if (verifyOnly)
+			return MessageResult::Handled;
+	}
 
 	if (verifyOnly) {
 		const Common::Rect bounds = host.stackBounds();
@@ -1746,10 +1951,16 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			return MessageResult::Failed;
 		}
 		debug(1, "Alida: decoded startup cursor at hotspot %d,%d", hotspot.x, hotspot.y);
-		return !verifyIntro || host.verifyNewGame(frame, projectorData, error) ? MessageResult::Handled : MessageResult::Failed;
+		saveSession = &host;
+		const bool verified = !verifyIntro || host.verifyNewGame(frame, projectorData, error);
+		saveSession = nullptr;
+		return verified ? MessageResult::Handled : MessageResult::Failed;
 	}
 
-	return host.play(projectorData, error) ? MessageResult::Handled : MessageResult::Failed;
+	saveSession = &host;
+	const bool played = host.play(projectorData, error);
+	saveSession = nullptr;
+	return played ? MessageResult::Handled : MessageResult::Failed;
 }
 
 } // namespace Alida

@@ -48,6 +48,9 @@ public:
 	virtual bool pathExists(const Common::String &path, bool directory, bool &exists) { return false; }
 	virtual bool openFile(const Common::String &path, bool open) { return false; }
 	virtual bool readFile(const Common::String &path, uint length, Common::String &value) { return false; }
+	virtual bool readFileLines(const Common::String &path, uint count, Common::String &value) { return false; }
+	virtual bool writeFile(const Common::String &path, const Common::String &value) { return false; }
+	virtual bool askFile(const Common::String &prompt, Common::String &path) { return false; }
 	virtual bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
 	                          Common::String &value) { return false; }
 	virtual bool sendMessage(uint script, const Common::String &target, const Common::String &message,
@@ -66,6 +69,7 @@ public:
 	MessageResult send(const Common::Array<uint> &path, const Common::String &message,
 	                   const Common::Array<Common::String> &arguments, ScriptError &error);
 	Common::String global(const Common::String &name) const;
+	void setGlobal(const Common::String &name, const Common::String &value) { _globals[name] = value; }
 
 private:
 	using Variables = Common::StringMap;

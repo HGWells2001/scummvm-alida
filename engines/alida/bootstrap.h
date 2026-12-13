@@ -28,15 +28,26 @@ class OSystem;
 
 namespace Common {
 class FSNode;
+class WriteStream;
 }
 
 namespace Alida {
+
+class SaveGameSession {
+public:
+	virtual ~SaveGameSession() = default;
+	virtual bool canSaveGame() const = 0;
+	virtual bool canLoadGame() const = 0;
+	virtual bool saveGame(Common::WriteStream &stream, ScriptError &error) = 0;
+	virtual bool loadGame(Common::SeekableReadStream &stream, ScriptError &error) = 0;
+};
 
 // Sends the original preOpenStack message to the projector's root stack.
 MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Common::FSNode &projector,
                            Common::SeekableReadStream &projectorData, StackData &mainStack,
                            Common::Array<StackData> &substacks, bool verifyOnly, bool verifyIntro,
-                           Common::String &language, ScriptError &error);
+                           Common::String &language, ScriptError &error, SaveGameSession *&saveSession,
+                           Common::SeekableReadStream *startupSave);
 
 } // namespace Alida
 

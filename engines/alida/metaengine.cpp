@@ -27,7 +27,9 @@
 #include "common/debug.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
+#include "common/memstream.h"
 #include "common/ptr.h"
+#include "common/savefile.h"
 #include "common/stream.h"
 #include "common/textconsole.h"
 #include "engines/advancedDetector.h"
@@ -38,6 +40,41 @@ namespace Alida {
 class AlidaEngine : public Engine {
 public:
 	explicit AlidaEngine(OSystem *system) : Engine(system) {}
+
+	bool hasFeature(EngineFeature feature) const override {
+		return feature == kSupportsSavingDuringRuntime || feature == kSupportsLoadingDuringRuntime ||
+		       feature == kSupportsReturnToLauncher;
+	}
+
+	bool canSaveGameStateCurrently(Common::U32String *msg = nullptr) override {
+		return _saveSession && _saveSession->canSaveGame();
+	}
+
+	bool canLoadGameStateCurrently(Common::U32String *msg = nullptr) override {
+		return _saveSession && _saveSession->canLoadGame();
+	}
+
+	Common::Error saveGameStream(Common::WriteStream *stream, bool isAutosave) override {
+		if (!canSaveGameStateCurrently())
+			return Common::kWritingFailed;
+		ScriptError error;
+		Common::MemoryWriteStreamDynamic payload(DisposeAfterUse::YES);
+		if (!_saveSession->saveGame(payload, error))
+			return Common::Error(Common::kWritingFailed, error.message);
+		if (stream->write(payload.getData(), payload.size()) != payload.size())
+			return Common::kWritingFailed;
+		debug(1, "Alida: wrote %u bytes through the original save script", (uint)payload.size());
+		return Common::kNoError;
+	}
+
+	Common::Error loadGameStream(Common::SeekableReadStream *stream) override {
+		if (!canLoadGameStateCurrently())
+			return Common::kReadingFailed;
+		ScriptError error;
+		if (!_saveSession->loadGame(*stream, error))
+			return Common::Error(Common::kReadingFailed, error.message);
+		return Common::kNoError;
+	}
 
 	Common::Error run() override {
 		const Common::FSNode root(ConfMan.getPath("path"));
@@ -117,10 +154,23 @@ public:
 
 		ScriptError error;
 		Common::String language;
-		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro) || debugChannelSet(-1, kDebugVerifyRoute);
-		const bool verifyStartup = verifyIntro || debugChannelSet(-1, kDebugVerifyStartup);
+		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro) || debugChannelSet(-1, kDebugVerifyRoute) ||
+		                         debugChannelSet(-1, kDebugVerifySave);
+		const bool verifyLoad = debugChannelSet(-1, kDebugVerifyLoad);
+		const bool verifyStartup = verifyIntro || verifyLoad || debugChannelSet(-1, kDebugVerifyStartup);
+		Common::ScopedPtr<Common::InSaveFile> startupSave;
+		if ((!verifyStartup || verifyLoad) && ConfMan.hasKey("save_slot") && ConfMan.getInt("save_slot") >= 0) {
+			startupSave.reset(_saveFileMan->openForLoading(getSaveStateName(ConfMan.getInt("save_slot"))));
+			if (!startupSave)
+				return Common::kReadingFailed;
+			ExtendedSavegameHeader header;
+			if (MetaEngine::readSavegameHeader(startupSave.get(), &header))
+				setTotalPlayTime(header.playtime);
+			if (!startupSave->seek(0))
+				return Common::kReadingFailed;
+		}
 		const MessageResult startup = runBootstrap(*_system, root, exe, *stream, mainStack,
-		                                            substacks, verifyStartup, verifyIntro, language, error);
+		                                            substacks, verifyStartup, verifyIntro, language, error, _saveSession, startupSave.get());
 		debug(1, "Alida: startup selected DVD language '%s'", language.c_str());
 		if (startup == MessageResult::Failed)
 			debug(1, "Alida: startup stopped in %s at line %u: %s", error.handler.c_str(), error.line, error.message.c_str());
@@ -138,6 +188,9 @@ public:
 			                     Common::String::format("%s, line %u: %s", error.handler.c_str(), error.line, error.message.c_str()));
 		return startup == MessageResult::Handled ? Common::kNoError : Common::kUnsupportedGameidError;
 	}
+
+private:
+	SaveGameSession *_saveSession = nullptr;
 };
 
 class AlidaMetaEngine : public AdvancedMetaEngine<ADGameDescription> {

@@ -51,6 +51,29 @@ class AlidaScriptRuntimeTestSuite : public CxxTest::TestSuite {
 			return true;
 		}
 
+		Common::String written;
+
+		bool askFile(const Common::String &prompt, Common::String &path) override {
+			if (prompt != "Choose a slot")
+				return false;
+			path = "slot.ali";
+			return true;
+		}
+
+		bool readFileLines(const Common::String &path, uint count, Common::String &value) override {
+			if (path != "slot.ali" || count != 1)
+				return false;
+			value = written;
+			return true;
+		}
+
+		bool writeFile(const Common::String &path, const Common::String &value) override {
+			if (path != "slot.ali")
+				return false;
+			written += value;
+			return true;
+		}
+
 		Alida::ScriptRuntime *runtime = nullptr;
 
 		bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
@@ -161,6 +184,28 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("result"), "first done");
 		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {"false"}, error), Alida::MessageResult::Handled);
 		TS_ASSERT_EQUALS(runtime.global("result"), "second done");
+	}
+
+	void testSaveScriptFileSyntax() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global result, delimiter\n"
+			"ask file \"Choose a slot\"\n"
+			"put it into destination\n"
+			"put the itemDelimiter into delimiter\n"
+			"write \"example\" to file destination\n"
+			"write return to file destination\n"
+			"read from file destination for 1 line\n"
+			"delete last char of it\n"
+			"put it into result\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(host.written, "example\n");
+		TS_ASSERT_EQUALS(runtime.global("result"), "example");
+		TS_ASSERT_EQUALS(runtime.global("delimiter"), ",");
 	}
 
 	void testIfBranchesAndShortCircuit() {

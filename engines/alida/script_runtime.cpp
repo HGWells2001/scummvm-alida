@@ -352,7 +352,7 @@ private:
 	bool binaryDecode(const Common::Array<Argument> &arguments, Common::String &value, uint depth);
 	bool textRange(uint first, uint end, TextRange &result, uint depth, bool writing);
 	bool replaceText(const TextRange &target, uint begin, uint end, const Common::String &value);
-	bool fileExpression(uint first, uint end, Common::String &value, uint depth);
+	bool existenceExpression(uint first, uint end, Common::String &value, uint depth);
 	uint lastItem(uint begin, uint end) const;
 	bool reference(uint first, uint end, Common::String &value) const;
 	bool condition(uint first, uint end, bool &value);
@@ -454,21 +454,28 @@ bool ScriptRuntime::Invocation::assign(const Common::String &name, const Common:
 	return true;
 }
 
-bool ScriptRuntime::Invocation::fileExpression(uint first, uint end, Common::String &value, uint depth) {
+bool ScriptRuntime::Invocation::existenceExpression(uint first, uint end, Common::String &value, uint depth) {
 	uint kind = first + 2;
 	const bool invert = kind < end && isToken(_tokens[kind], "not");
 	if (invert)
 		++kind;
 	if (kind < end && (isToken(_tokens[kind], "a") || isToken(_tokens[kind], "an")))
 		++kind;
-	if (kind + 1 >= end || (!isToken(_tokens[kind], "file") && !isToken(_tokens[kind], "folder")))
+	if (kind + 1 >= end)
 		return false;
 
-	Common::String path;
 	bool exists;
-	if (!evaluate(kind + 1, end, path, depth + 1) ||
-	    !_runtime._host.pathExists(path, isToken(_tokens[kind], "folder"), exists))
-		return false;
+	const bool directory = isToken(_tokens[kind], "folder") || isToken(_tokens[kind], "directory");
+	if (directory || isToken(_tokens[kind], "file")) {
+		Common::String path;
+		if (!evaluate(kind + 1, end, path, depth + 1) || !_runtime._host.pathExists(path, directory, exists))
+			return false;
+	} else {
+		Common::String object, result;
+		if (!reference(kind, end, object) || !_runtime._host.callFunction(_path[_pathIndex], "exists", {object}, result))
+			return false;
+		exists = result.equalsIgnoreCase("true");
+	}
 	value = boolString(invert ? !exists : exists);
 	return true;
 }
@@ -661,6 +668,11 @@ bool ScriptRuntime::Invocation::function(uint first, uint end, Common::String &v
 	if (name.equalsIgnoreCase("binaryDecode"))
 		return binaryDecode(arguments, value, depth);
 
+	if (name.equalsIgnoreCase("exists") && arguments.size() == 1) {
+		Common::String object;
+		return reference(arguments[0].first, arguments[0].end, object) &&
+		       _runtime._host.callFunction(_path[_pathIndex], name, {object}, value);
+	}
 	Common::Array<Common::String> values;
 	for (const Argument &argument : arguments) {
 		Common::String evaluated;
@@ -733,6 +745,11 @@ bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &v
 	if (token.kind == TokenKind::Word && isToken(_tokens[first + 1], "(") && isToken(_tokens[end - 1], ")"))
 		return function(first, end, value, depth);
 
+	if (end == first + 2 && isToken(token, "the") && isToken(_tokens[first + 1], "itemDelimiter")) {
+		value = _runtime._itemDelimiter;
+		return true;
+	}
+
 	const uint container = lastItem(first, end);
 	if (container != end) {
 		Common::String items;
@@ -781,7 +798,7 @@ bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &v
 	}
 
 	if (isToken(token, "there") && isToken(_tokens[first + 1], "is"))
-		return fileExpression(first, end, value, depth);
+		return existenceExpression(first, end, value, depth);
 
 	const uint chunk = isToken(token, "the") ? first + 1 : first;
 	if (isToken(_tokens[chunk], "char") || isToken(_tokens[chunk], "character") ||
@@ -1118,6 +1135,19 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 	}
 
 	if (isToken(command, "delete")) {
+		uint kind = first + 1;
+		if (kind < end && isToken(_tokens[kind], "the"))
+			++kind;
+		if (kind + 3 < end && isToken(_tokens[kind], "last") &&
+		    (isToken(_tokens[kind + 1], "char") || isToken(_tokens[kind + 1], "character")) &&
+		    isToken(_tokens[kind + 2], "of")) {
+			TextRange target;
+			if (textRange(kind + 3, end, target, 0, true) &&
+			    (target.begin == target.end || replaceText(target, target.end - 1, target.end, Common::String())))
+				return Flow::Continue;
+			fail("Unsupported character deletion destination", command.offset);
+			return Flow::Error;
+		}
 		const uint item = lastItem(first + 1, end);
 		if (item + 1 == end && _tokens[item].kind == TokenKind::Word) {
 			const Common::String &name = _tokens[item].value;
@@ -1219,19 +1249,44 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 		return Flow::Error;
 	}
 
+	if (isToken(command, "ask") && first + 2 < end && isToken(_tokens[first + 1], "file")) {
+		Common::String prompt;
+		if (evaluate(first + 2, end, prompt) && _runtime._host.askFile(prompt, value)) {
+			assign("it", value);
+			return Flow::Continue;
+		}
+		fail("Could not choose a MetaCard file", command.offset);
+		return Flow::Error;
+	}
+
+	if (isToken(command, "write")) {
+		const uint to = findToken(_tokens, first + 1, end, "to");
+		Common::String path;
+		if (to + 2 < end && isToken(_tokens[to + 1], "file") &&
+		    evaluate(first + 1, to, value) && evaluate(to + 2, end, path) && _runtime._host.writeFile(path, value))
+			return Flow::Continue;
+		fail("Could not write MetaCard file", command.offset);
+		return Flow::Error;
+	}
+
 	if (isToken(command, "read") && first + 4 < end &&
 	    isToken(_tokens[first + 1], "from") && isToken(_tokens[first + 2], "file")) {
 		const uint count = findToken(_tokens, first + 3, end, "for");
+		const Token &unit = _tokens[end - 1];
+		const bool lines = isToken(unit, "line") || isToken(unit, "lines");
+		const bool characters = isToken(unit, "char") || isToken(unit, "chars") ||
+		                        isToken(unit, "character") || isToken(unit, "characters");
 		Common::String path, length;
 		double amount;
-		if (count + 2 < end &&
-		    (isToken(_tokens[end - 1], "char") || isToken(_tokens[end - 1], "chars") ||
-		     isToken(_tokens[end - 1], "character") || isToken(_tokens[end - 1], "characters")) &&
+		if (count + 2 < end && (lines || characters) &&
 		    evaluate(first + 3, count, path) && evaluate(count + 1, end - 1, length) &&
-		    asNumber(length, amount) && amount >= 0 && amount <= 1048576 && amount == (uint)amount &&
-		    _runtime._host.readFile(path, (uint)amount, value)) {
-			assign("it", value);
-			return Flow::Continue;
+		    asNumber(length, amount) && amount >= 0 && amount <= 1048576 && amount == (uint)amount) {
+			const bool read = lines ? _runtime._host.readFileLines(path, (uint)amount, value) :
+			                          _runtime._host.readFile(path, (uint)amount, value);
+			if (read) {
+				assign("it", value);
+				return Flow::Continue;
+			}
 		}
 		fail("Could not read MetaCard file", command.offset);
 		return Flow::Error;

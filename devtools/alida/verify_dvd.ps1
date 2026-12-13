@@ -20,7 +20,11 @@ if ($output.Equals($source, [StringComparison]::OrdinalIgnoreCase) -or
 }
 $run = New-Item -ItemType Directory -Force -Path (Join-Path $output ("alida-" + [Guid]::NewGuid().ToString('N')))
 $config = Join-Path $run.FullName 'scummvm.ini'
-Set-Content -LiteralPath $config -Encoding ascii -Value @('[scummvm]', 'enable_unsupported_game_warning=false')
+$saveDirectory = New-Item -ItemType Directory -Path (Join-Path $run.FullName 'saves')
+Set-Content -LiteralPath $config -Encoding utf8 -Value @(
+    '[scummvm]', 'enable_unsupported_game_warning=false', 'autosave_period=0', 'alida_verify_slots=true',
+    "savepath=$($saveDirectory.FullName)"
+)
 
 function Invoke-ScummVM {
     param([string] $Name, [string[]] $Options, [switch] $AllowFailure, [int] $TimeoutSeconds = 30)
@@ -98,6 +102,13 @@ if ($startup -notmatch "(?m)^Alida: startup selected DVD language '[EFSI]'" -or
     $startup -notmatch 'Alida: decoded startup cursor at hotspot 8,2') {
     throw "The original startup did not reach the expected initial card, graphics and cursor. See $($run.FullName)."
 }
+$saved = Invoke-ScummVM 'verify-save' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifysave', $target
+)
+if ($saved -notmatch 'Alida: wrote [1-9]\d* bytes through the original save script' -or
+    $saved -notmatch "Alida: saved and restored 'wharfSouth' with the original scripts") {
+    throw "The original wharf save did not round-trip. See $($run.FullName)."
+}
 $intro = Invoke-ScummVM 'verify-intro' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyintro', $target
 ) -TimeoutSeconds 300
@@ -144,11 +155,24 @@ if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch 'Alida: crossed the butte walkway to the sea forts' -or
     $intro -notmatch 'Alida: reached the Spherin and composed [1-9]\d* image or video layers' -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'spherinSeaFort ani F\.mov' after 281 frames" -or
-    $intro -notmatch 'Alida: used the Spherin handle and composed [1-9]\d* image or video layers') {
-    throw "The new-game script, opening movie or route to the Spherin failed. See $($run.FullName)."
+    $intro -notmatch 'Alida: used the Spherin handle and composed [1-9]\d* image or video layers' -or
+    $intro -notmatch 'Alida: climbed to the sea fort landing and composed [1-9]\d* image or video layers' -or
+    $intro -notmatch "Alida: saved and restored 'seafortsFort1First' with the original scripts") {
+    throw "The new-game script, opening movie or route to the sea forts or original save round-trip failed. See $($run.FullName)."
 }
 $house2Clips = [regex]::Matches($intro, "Alida: player 'tempMovie' finished 'selector2[1-5]\.mov' after 16 frames")
 if ($house2Clips.Count -ne 5) {
     throw "The Pioneer house 2 selector did not run all five original clips. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and the Pioneer selector puzzle and the route to the Spherin passed. Logs in $($run.FullName)."
+$slots = Invoke-ScummVM 'list-saves' @('--gfx-mode=surfacesdl', '--gui-theme=builtin', '--list-saves')
+if ($slots -notmatch '(?m)^\s*1\s+Alida verification 1' -or
+    $slots -notmatch '(?m)^\s*2\s+Alida verification 2') {
+    throw "The engine did not register the two native save slots. See $($run.FullName)."
+}
+$loaded = Invoke-ScummVM 'verify-launcher-load' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyload', '--save-slot=2', $target
+)
+if ($loaded -notmatch "Alida: launcher restored card 'seafortsFort1First' with selectors '21435'") {
+    throw "Loading the Sea Forts slot at startup failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, the Sea Forts route, both save slots and launcher loading passed. Logs in $($run.FullName)."

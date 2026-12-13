@@ -52,6 +52,8 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyStartup, "verifystartup", "Check execution of MetaCard startup and language selection"},
 	{kDebugVerifyIntro, "verifyintro", "Check the DVD route with all cinematics"},
 	{kDebugVerifyRoute, "verifyroute", "Check the DVD route with the original Alt-key skips"},
+	{kDebugVerifySave, "verifysave", "Check the original save scripts with a wharf round trip"},
+	{kDebugVerifyLoad, "verifyload", "Check loading an Alida save selected in the launcher"},
 	DEBUG_CHANNEL_END
 };
 
