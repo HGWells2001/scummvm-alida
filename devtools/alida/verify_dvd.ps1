@@ -98,6 +98,10 @@ if ($verified -notmatch '120548 script bytes, 76 handlers' -or
     [regex]::Matches($verified, '(?m)^Alida: decoded (?:Alida Game|Alida V)/').Count -ne 11) {
     throw "The projector, cards or media did not match the reference DVD. See $($run.FullName)."
 }
+$library = Invoke-ScummVM 'verify-library' @('--debuglevel=1', '--debugflags=verifylibrary', $target) -TimeoutSeconds 125
+if ($library -notmatch 'Alida: checked 1196 QuickTime files, 147 AIFF files and 4735 images with 0 failures') {
+    throw "The external QuickTime, AIFF or image library failed. See $($run.FullName)."
+}
 $startup = Invoke-ScummVM 'verify-startup' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifystartup', $target
 )

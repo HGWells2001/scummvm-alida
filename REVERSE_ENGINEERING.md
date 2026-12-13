@@ -130,6 +130,8 @@ L’handler `driveSubsMovie` a `0x19e435` associa le immagini JPEG dei sottotito
 
 La card `mainVaultDoor interact` accetta la sequenza `01101011` sui pulsanti 3613 e 3614. Il ramo del plettro legge separatamente `vaultStatus` e `conalPrisStatus`. Con entrambe le serrature predisposte passa attraverso `Luke=11` e arriva a `Luke=13` nello stesso colpo. Con la sola serratura centrale predisposta si ferma a 11. Il messaggio `kivasEnd` passa ai titoli dopo 4.000 tick dall’ultimo filmato.
 
+La scansione `verifylibrary` percorre le risorse esterne nelle directory `Alida Game/M` e `Alida V`. Alcuni file MOV hanno solo una traccia audio. I 72 file MOV a zero byte in `ConalPuzz/RESOURCE.FRK` sono segnaposto dei resource fork Macintosh. I rispettivi file dati vengono letti dalla directory superiore.
+
 Gli slot nativi recenti usano `ALIS` con versione e lunghezza, salvando lo stato dinamico MetaCard. La card e l’orientamento vengono ripristinati direttamente. I riferimenti dei messaggi differiti vengono ricostruiti dalle posizioni degli oggetti nel proiettore. I clock degli script e la riproduzione dei player partono dalle posizioni salvate. Le stringhe binarie hanno una lunghezza esplicita per conservare i byte nulli presenti nelle impostazioni. Gli slot precedenti mantengono il ripristino regionale tramite `sFileLoad`.
 
 I controlli del diario `LogbookOpen` richiamano `transPage R` e `transPage L` per lo scorrimento orizzontale. Il lettore mostra nove pagine. Il runtime usa maschere rettangolari anche per `iris open` di `transRocketDissolve`, riprendendo la geometria documentata dal sorgente discendente. [Implementazione di riferimento](https://github.com/livecode/livecode/blob/4606a10ea10b16d5071d0f9f263ccdd7ede8b31d/engine/src/stacke.cpp#L614)

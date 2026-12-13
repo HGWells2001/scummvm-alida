@@ -241,7 +241,85 @@ bool decodeSample(const Common::FSNode &file, SampleKind kind) {
 	return false;
 }
 
+class LibraryMovie : public Video::QuickTimeDecoder {
+public:
+	bool hasTrack(CodecType type) const {
+		for (const Common::QuickTimeParser::Track *track : Common::QuickTimeParser::_tracks) {
+			if (track->codecType == type)
+				return true;
+		}
+		return false;
+	}
+};
+
+bool verifyLibraryMovie(const Common::FSNode &file) {
+	LibraryMovie movie;
+	if (!openMovie(file, movie))
+		return false;
+	const bool hasPicture = movie.hasTrack(Common::QuickTimeParser::CODEC_TYPE_VIDEO);
+	const bool hasSound = movie.hasTrack(Common::QuickTimeParser::CODEC_TYPE_AUDIO);
+	if (hasPicture) {
+		const Graphics::Surface *frame = movie.decodeNextFrame();
+		if (!frame || !frame->w || !frame->h)
+			return false;
+	}
+	if (hasSound && !decodeSample(file, SampleKind::Sound))
+		return false;
+	return hasPicture || hasSound;
+}
+
+struct LibraryScan {
+	uint movies = 0;
+	uint sounds = 0;
+	uint images = 0;
+	uint failures = 0;
+};
+
+void scanMediaDirectory(const Common::FSNode &directory, LibraryScan &scan) {
+	Common::FSList entries;
+	if (!directory.getChildren(entries, Common::FSNode::kListAll)) {
+		++scan.failures;
+		warning("Alida: cannot read media directory %s", directory.getName().c_str());
+		return;
+	}
+	for (const Common::FSNode &entry : entries) {
+		if (entry.isDirectory()) {
+			// These are Macintosh resource-fork sidecars, rather than DVD data forks.
+			if (!entry.getName().equalsIgnoreCase("RESOURCE.FRK"))
+				scanMediaDirectory(entry, scan);
+			continue;
+		}
+		const Common::String name = entry.getName();
+		bool decoded;
+		if (name.hasSuffixIgnoreCase(".mov")) {
+			++scan.movies;
+			decoded = verifyLibraryMovie(entry);
+		} else if (name.hasSuffixIgnoreCase(".aif") || name.hasSuffixIgnoreCase(".aiff")) {
+			++scan.sounds;
+			decoded = decodeSample(entry, SampleKind::Sound);
+		} else if (name.hasSuffixIgnoreCase(".jpg") || name.hasSuffixIgnoreCase(".png")) {
+			++scan.images;
+			decoded = decodeSample(entry, name.hasSuffixIgnoreCase(".jpg") ? SampleKind::JPEG : SampleKind::PNG);
+		} else {
+			continue;
+		}
+		if (!decoded) {
+			++scan.failures;
+			warning("Alida: could not decode library file %s", entry.getPath().toString('/').c_str());
+		}
+	}
+}
+
 } // namespace
+
+bool verifyMediaLibrary(const Common::FSNode &root) {
+	LibraryScan scan;
+	scanMediaDirectory(root.getChild("Alida Game").getChild("M"), scan);
+	scanMediaDirectory(root.getChild("Alida V"), scan);
+	debugC(kDebugVerifyLibrary, "Alida: checked %u QuickTime files, %u AIFF files and %u images with %u failures",
+	       scan.movies, scan.sounds, scan.images, scan.failures);
+	return scan.failures == 0;
+}
 
 bool verifyMedia(const Common::FSNode &root) {
 	static const struct {

@@ -140,6 +140,9 @@ public:
 		debug(1, "Alida: read %u substacks, %u cards and %u controls in substacks",
 		      substacks.size(), subCards, subControls);
 
+		if (debugChannelSet(-1, kDebugVerifyLibrary))
+			return verifyMediaLibrary(root) && !missing ? Common::kNoError : Common::kReadingFailed;
+
 		if (debugChannelSet(-1, kDebugVerifyData)) {
 			const bool mediaPassed = verifyMedia(root);
 			const bool embeddedPassed = verifyEmbeddedImages(*stream, controls);

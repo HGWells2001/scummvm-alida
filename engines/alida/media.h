@@ -55,12 +55,14 @@ enum {
 	kDebugVerifyExactSave = 11,
 	kDebugVerifyBud = 12,
 	kDebugVerifyMenus = 13,
-	kDebugVerifyVaultFinales = 14
+	kDebugVerifyVaultFinales = 14,
+	kDebugVerifyLibrary = 16
 };
 
 Audio::RewindableAudioStream *openSound(const Common::FSNode &file);
 bool openMovie(const Common::FSNode &file, Video::QuickTimeDecoder &decoder);
 bool verifyMedia(const Common::FSNode &root);
+bool verifyMediaLibrary(const Common::FSNode &root);
 bool verifyEmbeddedImages(Common::SeekableReadStream &file, const Common::Array<ControlRecord> &controls);
 
 class PlayerPlayback {

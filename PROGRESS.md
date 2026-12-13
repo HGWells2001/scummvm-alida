@@ -66,6 +66,8 @@ La prova del mobile di Luke ora imposta tutti gli otto selettori a 2 e tiene pre
 
 Una seconda regressione inserisce il codice nel caveau centrale con i due pulsanti originali e verifica entrambe le alternative. A caveau entrambi predisposti, Arin cattura Kivas al primo colpo e la partita arriva alla balconata. Con il caveau di Arin richiuso, Kivas blocca il sollevatore e, dopo l’attesa originale, il gioco passa ai titoli.
 
+La scansione del DVD con i decoder di ScummVM ha decodificato un fotogramma dei file QuickTime con video, un blocco dei file con audio e tutte le immagini esterne. Ha verificato 1.196 QuickTime, 147 AIFF e 4.735 immagini senza errori. Le scene della regressione di gioco verificano anche la riproduzione integrale dei loro filmati.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
