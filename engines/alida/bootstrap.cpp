@@ -251,6 +251,7 @@ public:
 	bool verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyConservatoryModel(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifySwitchSetting(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyFretPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -1555,7 +1556,7 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 	const char *const keys[] = {
 		"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch",
 		"jackImagerSys1", "jackImagerSys2", "jackImagerSys3", "jackImagerSys4",
-		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "TFlyerSwitch", "stone", "ball", "drum"
+		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "fretPuzz", "TFlyerSwitch", "stone", "ball", "drum"
 	};
 	Common::Array<Common::String> saved;
 	for (const char *key : keys)
@@ -2062,6 +2063,56 @@ bool BootstrapHost::verifySwitchSetting(Graphics::ManagedSurface &frame, Common:
 	return verifySaveRoundtrip(7, "BchamberSecond", error);
 }
 
+bool BootstrapHost::verifyFretPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward"}, "switchTRunnerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "moonTRunnerSeat") {
+		error.message = "The Switch T-Runner did not return to the Moon";
+		return false;
+	}
+	if (!followHotspots(Common::Array<Common::String>(5, "forward"), "northHallFirst", error) ||
+	    !followHotspots({"left", "forward", "forward", "left", "forward", "forward", "right"}, "fretPuzz interact", error))
+		return false;
+
+	const Common::String solution = "12131214";
+	const Common::String initial = _runtime.global("fretNumbers");
+	if (initial.size() != solution.size()) {
+		error.message = "The fret cabinet has an invalid number of selectors";
+		return false;
+	}
+	for (uint i = 0; i < solution.size(); ++i) {
+		if (initial[i] < '1' || initial[i] > '4') {
+			error.message = "A fret selector is out of range";
+			return false;
+		}
+		const uint presses = (solution[i] - initial[i] + 4) % 4;
+		for (uint press = 0; press < presses; ++press) {
+			if (!clickControl(Common::String::format("fret %u rct", i + 1), "mouseDown", error))
+				return false;
+		}
+	}
+	if (_runtime.global("fretPuzz") != "out") {
+		error.message = "The original fret puzzle did not reveal its T-Runner";
+		return false;
+	}
+	debug(1, "Alida: solved the original eight-selector fret puzzle");
+	if (!followHotspots({"forward", "forward", "forward"}, "fretTRunnerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "gibsMillTRunnerSeat") {
+		error.message = "The fret T-Runner did not arrive at the Peghead";
+		return false;
+	}
+	uint drawn;
+	if (!followHotspots({"forward"}, "GibsMill-trunner", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: rode the original fret T-Runner to the Peghead and composed %u image or video layers", drawn);
+	return verifySaveRoundtrip(8, "GibsMill-trunner", error);
+}
+
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (!followHotspots({"forward", "forward", "forward"}, "planetCentre", error) ||
 	    !followHotspots({"left", "left", "forward", "forward", "toLiteSwitch"}, "planetSwitch interactE", error))
@@ -2519,7 +2570,9 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
 			saveSession = &host;
 			bool passed;
-			if (host.activeCard() == "studyTflyer" && verifyMoon)
+			if (host.activeCard() == "BchamberSecond" && verifyMoon)
+				passed = host.verifyFretPuzzle(frame, projectorData, error);
+			else if (host.activeCard() == "studyTflyer" && verifyMoon)
 				passed = host.verifyConservatoryModel(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifyMoon)
 				passed = host.verifyMoonPuzzle(frame, projectorData, error);

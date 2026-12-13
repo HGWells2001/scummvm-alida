@@ -292,4 +292,19 @@ $slots = Invoke-ScummVM 'verify-guitar-switch-slot' @('--list-saves')
 if ($slots -notmatch '(?m)^\s*7\s+Alida verification 7') {
     throw "The guitar Switch save is missing from the launcher. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, seven save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory model and the guitar Switch passed. Logs in $($run.FullName)."
+$fret = Invoke-ScummVM 'verify-fret' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=7', $target
+) -TimeoutSeconds 200
+if ($fret -notmatch "Alida: launcher restored card 'BchamberSecond' with selectors '11113'" -or
+    $fret -notmatch "Alida: player 'tempMovie' finished 'TRunnerSW-\)FCspin&trip F\.mov' after 615 frames" -or
+    $fret -notmatch "Alida: player 'tempMovie' finished 'fret 8\.mov' after 16 frames" -or
+    $fret -notmatch 'Alida: solved the original eight-selector fret puzzle' -or
+    $fret -notmatch "Alida: player 'tempMovie' finished 'TRunnerFC-\)HDspin&trip F\.mov' after 891 frames" -or
+    $fret -notmatch "Alida: saved and restored 'GibsMill-trunner' with the original scripts") {
+    throw "The fret cabinet, return to the Moon, Peghead trip or its save failed. See $($run.FullName)."
+}
+$slots = Invoke-ScummVM 'verify-peghead-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*8\s+Alida verification 8') {
+    throw "The Peghead arrival save is missing from the launcher. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, eight save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory model, the guitar Switch and the Peghead arrival passed. Logs in $($run.FullName)."

@@ -36,8 +36,10 @@ Dal sesto slot la prova entra nel Conservatorio, usa i due comandi del modello e
 
 La prova torna allo Switch con il Ballstone spostato e decodifica i 1.254 fotogrammi effettivi del volo di ritorno. Raggiunge il tamburo ad acqua dalla Camera A, lo porta in posizione 4 e aziona la leva in sala B. Il settimo slot ripristina la Camera B con `stone=1`, `drum=4` e `ball=v`.
 
+Dal settimo slot la prova rientra alla Luna, regola gli otto tasti del mobile e riproduce le due animazioni di riuscita. Il viaggio verso la paletta della chitarra decodifica 891 fotogrammi. L’ottavo slot riparte dalla banchina della paletta con il mobile aperto e le regolazioni della chitarra già verificate.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-Ripartire dal settimo slot a `BchamberSecond` con `spun=3` e il selettore della chitarra impostato. Riprendere il T-Runner verso la Luna, risolvere il mobile degli otto tasti e raggiungere la paletta della chitarra. Nel finale positivo si libera prima Arin e si ritorna alla balconata dopo la sequenza del plettro. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)
+Ripartire dall’ottavo slot a `GibsMill-trunner` con `spun=1`, `fretPuzz=out` e `ball=v`. Regolare i comandi della paletta. Nel finale positivo si libera prima Arin e si ritorna alla balconata dopo la sequenza del plettro. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)
