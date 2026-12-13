@@ -1485,6 +1485,24 @@ bool BootstrapHost::verifyPioneerSelectors(Graphics::ManagedSurface &frame, Comm
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: reached the gorge tunnel and composed %u image or video layers", drawn);
+	const Common::Array<Common::String> tunnel = {"forward", "forward", "forward", "forward",
+	                                              "forward", "forward", "forward", "forward"};
+	if (!followHotspots(tunnel, "gorgeEntry", error) ||
+	    !followHotspots({"forward", "forward", "forward", "forward", "left"}, "gorgeFourth", error))
+		return false;
+	if (_runtime.global("spun") != "21") {
+		error.message = "The gorge selector is not in view";
+		return false;
+	}
+	if (!clickControl("pos 0", "mouseDown", error))
+		return false;
+	if (_runtime.global("cab") != "1" || _runtime.global("spun") != "22") {
+		error.message = "The five Pioneer selectors did not summon the gorge cabin";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: solved the Pioneer selectors and summoned the gorge cabin with %u image or video layers", drawn);
 	return true;
 }
 

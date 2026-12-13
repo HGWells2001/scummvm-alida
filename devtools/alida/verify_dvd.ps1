@@ -99,7 +99,7 @@ if ($startup -notmatch "(?m)^Alida: startup selected DVD language '[EFSI]'" -or
 }
 $intro = Invoke-ScummVM 'verify-intro' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyintro', $target
-) -TimeoutSeconds 210
+) -TimeoutSeconds 240
 if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'Alida Opening F\.mov' after 1023 frames" -or
     $intro -notmatch "Alida: opening sequence reached card 'wharfSouth'" -or
@@ -135,11 +135,14 @@ if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch "Alida: opened Pioneer house 4's panel and set its selector to position 3" -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'selector5rodInsert\.mov' after 9 frames" -or
     $intro -notmatch 'Alida: inserted the rod and set all five Pioneer selectors' -or
-    $intro -notmatch 'Alida: reached the gorge tunnel and composed [1-9]\d* image or video layers') {
-    throw "The new-game script, opening movie or route to the gorge tunnel failed. See $($run.FullName)."
+    $intro -notmatch 'Alida: reached the gorge tunnel and composed [1-9]\d* image or video layers' -or
+    $intro -notmatch "Alida: player 'tempMovie' finished 'selectorMaster\.mov' after 16 frames" -or
+    $intro -notmatch "Alida: player 'tempMovie' finished 'gorgeCab F\.mov' after 331 frames" -or
+    $intro -notmatch 'Alida: solved the Pioneer selectors and summoned the gorge cabin with [1-9]\d* image or video layers') {
+    throw "The new-game script, opening movie or route to the gorge cabin failed. See $($run.FullName)."
 }
 $house2Clips = [regex]::Matches($intro, "Alida: player 'tempMovie' finished 'selector2[1-5]\.mov' after 16 frames")
 if ($house2Clips.Count -ne 5) {
     throw "The Pioneer house 2 selector did not run all five original clips. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and all five Pioneer selectors and navigation to the gorge tunnel passed. Logs in $($run.FullName)."
+Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and the Pioneer selector puzzle and the gorge cabin arrival passed. Logs in $($run.FullName)."
