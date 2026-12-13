@@ -52,6 +52,8 @@ La prova dall’undicesimo slot torna al caveau di Arin e raggiunge il plettro. 
 
 Il nuovo formato degli slot salva la card, l’orientamento, lo stato degli script e i messaggi in attesa. Una prova dalla vista 1 di `wharfCentre` ricarica la stessa immagine, riprende il filmato dell’acqua dal punto salvato e ripristina il messaggio temporizzato. Un nuovo processo carica lo stesso slot. La prova rifiuta anche un file troncato lasciando la vista attiva. Il motore continua a leggere gli slot precedenti che usano gli handler originali del DVD.
 
+Una diramazione dalla paletta attraversa la scala di Philip fino al comando Bud. La prova verifica il rifiuto della configurazione iniziale, regola gli otto comandi, vede tutti i 1.061 fotogrammi del sollevamento e ripristina la scena in uno slot esatto.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa

@@ -408,4 +408,12 @@ if ($exactStart -notmatch "Alida: launcher restored card 'wharfCentre' with sele
     $exactStart -notmatch "Alida: start player 'waterMovie' with 'wharfCentreWater1\.mov'") {
     throw "The exact scene save did not load from a fresh ScummVM process. See $($run.FullName)."
 }
-Write-Output "The complete opening-to-positive-ending route, alternate prison ending, legacy saves and exact scene restoration passed. Logs in $($run.FullName)."
+$bud = Invoke-ScummVM 'verify-bud' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifybud', '--save-slot=8', $target
+) -TimeoutSeconds 160
+if ($bud -notmatch "Alida: player 'tempMovie' finished 'budUp F\.mov' after 1061 frames" -or
+    $bud -notmatch 'Alida: raised the original Bud mechanism and composed [1-9]\d* image or video layers' -or
+    $bud -notmatch "Alida: saved and restored 'underWalkContrllr' with the original scripts") {
+    throw "The original Bud mechanism or its exact scene save failed. See $($run.FullName)."
+}
+Write-Output "The complete opening-to-positive-ending route, alternate prison ending, Bud mechanism, legacy saves and exact scene restoration passed. Logs in $($run.FullName)."

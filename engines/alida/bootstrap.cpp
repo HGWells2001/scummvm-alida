@@ -269,6 +269,7 @@ public:
 	bool verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyBud(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -359,7 +360,7 @@ private:
 	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
 	bool enterFlyerCode(const char *state, const char *solution, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
-	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error);
+	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error, bool legacy = true);
 	bool canSaveGame() const override;
 	bool canLoadGame() const override;
 	bool saveGame(Common::WriteStream &stream, ScriptError &error) override;
@@ -2075,13 +2076,14 @@ bool BootstrapHost::verifySelector(uint house, uint position, uint target, Scrip
 	return true;
 }
 
-bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, ScriptError &error) {
+bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, ScriptError &error, bool legacy) {
 	const char *const keys[] = {
 		"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch",
 		"jackImagerSys1", "jackImagerSys2", "jackImagerSys3", "jackImagerSys4",
 		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "fretPuzz", "TFlyerSwitch", "stone", "ball", "drum",
 		"NPos", "NWPos", "WPos", "SWPos", "SPos", "rota", "gibsMillContr",
-		"lightPuzz", "potCommenced", "potSys1P", "potSys2P", "potSys3P", "potSys4P"
+		"lightPuzz", "potCommenced", "potSys1P", "potSys2P", "potSys3P", "potSys4P",
+		"budUp", "rotoct1", "rotoct2", "rotoct3", "rotoct4", "rotoct5", "rotoct6", "rotoct7", "rotoct8"
 	};
 	Common::Array<Common::String> saved;
 	for (const char *key : keys)
@@ -2094,7 +2096,7 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 			error.message = "A verification save slot already exists";
 			return false;
 		}
-		_legacyVerificationSave = true;
+		_legacyVerificationSave = legacy;
 		const Common::Error result = g_engine->saveGameState(slot, Common::String::format("Alida verification %d", slot));
 		_legacyVerificationSave = false;
 		if (result.getCode() != Common::kNoError) {
@@ -2102,7 +2104,7 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 			return false;
 		}
 	} else {
-		if (!saveOriginalGame(save, error))
+		if (!(legacy ? saveOriginalGame(save, error) : saveExactGame(save, error)))
 			return false;
 	}
 
@@ -2773,6 +2775,42 @@ bool BootstrapHost::enterPegheadController(const char *destination, ScriptError 
 bool BootstrapHost::leavePegheadController(const char *destination, ScriptError &error) {
 	return followHotspots({"up", "right", "right", "forward", "forward", "forward", "forward", "forward", "forward 11"},
 	                      destination, error);
+}
+
+bool BootstrapHost::verifyBud(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward", "left", "forward", "forward", "forward"}, "GibsMill-eastAisleBack", error) ||
+	    !followHotspots({"left", "forward to Philip", "forward", "right", "to stairwell"}, "philipStairwellFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(4, "forward"), "underWalkContrllr", error) ||
+	    !followHotspots({"right", "forward to contrllr"}, "underWalkContrllr interact", error) ||
+	    !clickControl("main button", "mouseUp", error))
+		return false;
+	if (activeCard() != "underWalkContrllr interact" || _runtime.global("budUp") == "B") {
+		error.message = "The original Bud mechanism accepted its initial settings";
+		return false;
+	}
+	for (uint index = 1; index <= 8; ++index) {
+		const Common::String setting = Common::String::format("rotoct%u", index);
+		if (_runtime.global(setting) == "1" &&
+		    !clickControl(Common::String::format("rotoct %u button", index), "mouseUp", error))
+			return false;
+		if (_runtime.global(setting) != "2") {
+			error.message = Common::String::format("The original Bud control %u did not reach its solution", index);
+			return false;
+		}
+	}
+	if (!clickControl("main button", "mouseUp", error) || _runtime.global("budUp") != "B" ||
+	    activeCard() != "underWalkContrllr") {
+		if (error.message.empty())
+			error.message = "The original Bud mechanism did not rise";
+		return false;
+	}
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: raised the original Bud mechanism and composed %u image or video layers", drawn);
+	return verifySaveRoundtrip(13, "underWalkContrllr", error, false);
 }
 
 bool BootstrapHost::verifyPeghead(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
@@ -3585,7 +3623,9 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			const bool verifyTurret = debugChannelSet(-1, kDebugVerifyTurret);
 			const bool verifyPrison = debugChannelSet(-1, kDebugVerifyPrisonEnding);
 			const bool verifySnapshot = debugChannelSet(-1, kDebugVerifyExactSave);
-			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !debugChannelSet(-1, kDebugVerifyRoute))
+			const bool verifyBud = debugChannelSet(-1, kDebugVerifyBud);
+			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !verifyBud &&
+			    !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
@@ -3593,6 +3633,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			bool passed;
 			if (host.activeCard() == "wharfSouth" && verifySnapshot)
 				passed = host.verifyExactSave(frame, projectorData, error);
+			else if (host.activeCard() == "GibsMill-trunner" && verifyBud)
+				passed = host.verifyBud(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyMoon && ConfMan.getInt("save_slot") == 9)
 				passed = host.verifyPotAccess(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyMoon)

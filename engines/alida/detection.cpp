@@ -59,6 +59,7 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyTurret, "verifyturret", "Check the original turret marbles and the sphere gate"},
 	{kDebugVerifyPrisonEnding, "verifyprisonending", "Check the Study prison device and the alternate ending"},
 	{kDebugVerifyExactSave, "verifyexactsave", "Check exact view, active media and timed messages across saving"},
+	{kDebugVerifyBud, "verifybud", "Check the eight controls for raising the original Bud mechanism"},
 	DEBUG_CHANNEL_END
 };
 

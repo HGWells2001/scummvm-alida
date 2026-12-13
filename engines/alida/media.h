@@ -52,7 +52,8 @@ enum {
 	kDebugVerifyConal = 8,
 	kDebugVerifyTurret = 9,
 	kDebugVerifyPrisonEnding = 10,
-	kDebugVerifyExactSave = 11
+	kDebugVerifyExactSave = 11,
+	kDebugVerifyBud = 12
 };
 
 Audio::RewindableAudioStream *openSound(const Common::FSNode &file);
