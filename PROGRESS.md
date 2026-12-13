@@ -16,8 +16,10 @@ La verifica salva in due slot ScummVM distinti, al molo e al pianerottolo del se
 
 La regressione riparte anche dallo slot del molo, raggiunge il rompicapo luminoso e lo risolve con i tre pulsanti originali. Il gioco aggiorna `lightPuzz` e riproduce le due sequenze di riuscita, rispettivamente di 222 e 166 fotogrammi. La riproduzione musicale nella camera usa la selezione casuale e la sostituzione di elementi nelle liste previste dagli script. Dal rompicapo risolto, la prova sale sul T-Runner, riproduce le cinque sequenze originali di viaggio e scende sul Pianeta. Da lì entra in entrambe le camere laterali, apre gli sportelli e accende gli interruttori est e ovest. Conferma lo stato dei due interruttori dopo i filmati e l
 
+Il terzo slot è stato scritto dopo aver acceso entrambi gli interruttori. Lo script del DVD ripristina il centro del Pianeta e conserva i due interruttori. Lo slot compare nell’elenco e si carica dal launcher. Da quel punto la prova apre il portello del T-Flyer, verifica il rifiuto della combinazione iniziale, aziona i quattro controlli e riproduce il viaggio di 1.134 fotogrammi fino a Jack.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-La prova `verifyroute` dallo slot del molo termina a `planetTrunner` (1901), con orientamento 11. Avanzare verso `planetTrunnerEntry`, `planetRecessTrunner` e `planetCentre`, quindi verificare gli interruttori est e ovest. Per gli offset vedere [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md).
+La prova dallo slot del Pianeta termina a `jackWalkFirst` (5491), con orientamento 1. Avanzare sulla passerella di Jack verso la finestra nord-est e verificare la consegna di `flashNE`, inviata dalla vista abbassata. Estendere poi il percorso verso il sollevatore e le capanne.

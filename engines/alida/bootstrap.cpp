@@ -229,6 +229,7 @@ public:
 	bool verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
 private:
@@ -286,7 +287,7 @@ private:
 	bool updatePlayers();
 	void pumpWaitEvents();
 	bool nextEvent(Common::Event &event);
-	bool resolveProperty(const Common::String &ref, Common::String &property, ObjectHeader *&object,
+	bool resolveProperty(uint script, const Common::String &ref, Common::String &property, ObjectHeader *&object,
 	                     ControlRecord *&control);
 	bool resourceNode(const Common::String &path, Common::FSNode &node) const;
 
@@ -542,7 +543,7 @@ bool BootstrapHost::go(const Common::String &destination) {
 	return ok;
 }
 
-bool BootstrapHost::resolveProperty(const Common::String &ref, Common::String &property,
+bool BootstrapHost::resolveProperty(uint script, const Common::String &ref, Common::String &property,
                                     ObjectHeader *&object, ControlRecord *&control) {
 	Common::Array<Common::String> parts;
 	if (!splitReference(ref, parts))
@@ -553,6 +554,20 @@ bool BootstrapHost::resolveProperty(const Common::String &ref, Common::String &p
 	control = nullptr;
 	if (parts.size() == 1)
 		return true;
+	if (parts.size() == 2 && parts[1].equalsIgnoreCase("me")) {
+		control = scriptControl(script);
+		if (control) {
+			object = &control->object;
+			return true;
+		}
+		const ObjectHeader *sender = scriptObject(script);
+		const StackPosition position = _messagePosition.stack ? _messagePosition : StackPosition{_currentStack, _currentCard};
+		if (sender == &position.stack->header.object)
+			object = &position.stack->header.object;
+		else if (sender == &position.stack->cards[position.card].object)
+			object = &position.stack->cards[position.card].object;
+		return object != nullptr;
+	}
 
 	int index = parts.size() - 1;
 	StackData *stack = _messagePosition.stack ? _messagePosition.stack : _currentStack;
@@ -679,7 +694,7 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 	Common::String property;
 	ObjectHeader *object;
 	ControlRecord *control;
-	if (!resolveProperty(ref, property, object, control))
+	if (!resolveProperty(script, ref, property, object, control))
 		return false;
 
 	if (!object) {
@@ -744,7 +759,7 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 	Common::String property;
 	ObjectHeader *object;
 	ControlRecord *control;
-	if (!resolveProperty(ref, property, object, control))
+	if (!resolveProperty(script, ref, property, object, control))
 		return false;
 
 	if (object && property.equalsIgnoreCase("name")) {
@@ -1034,7 +1049,7 @@ bool BootstrapHost::callFunction(uint script, const Common::String &name,
 		Common::String property;
 		ObjectHeader *object;
 		ControlRecord *control;
-		value = resolveProperty("state of " + arguments[0], property, object, control) && object ? "true" : "false";
+		value = resolveProperty(script, "state of " + arguments[0], property, object, control) && object ? "true" : "false";
 		return true;
 	}
 	if (name.equalsIgnoreCase("within") && arguments.size() == 2 && arguments[0].equalsIgnoreCase("me")) {
@@ -1194,7 +1209,7 @@ bool BootstrapHost::runCommand(uint script, const Common::String &name, const Co
 		} else {
 			Common::String property;
 			ObjectHeader *object;
-			if (!resolveProperty("state of " + arguments[0], property, object, control))
+			if (!resolveProperty(script, "state of " + arguments[0], property, object, control))
 				return false;
 		}
 		if (!control)
@@ -1461,9 +1476,10 @@ bool BootstrapHost::verifySelector(uint house, uint position, uint target, Scrip
 }
 
 bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, ScriptError &error) {
-	const Common::String selectors = _runtime.global("selectors");
-	const Common::String rod = _runtime.global("rod");
-	const Common::String cab = _runtime.global("cab");
+	const char *const keys[] = {"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch"};
+	Common::Array<Common::String> saved;
+	for (const char *key : keys)
+		saved.push_back(_runtime.global(key));
 	const bool native = ConfMan.hasKey("alida_verify_slots") && ConfMan.getBool("alida_verify_slots");
 	Common::MemoryWriteStreamDynamic save(DisposeAfterUse::YES);
 	if (native) {
@@ -1483,9 +1499,8 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 		debug(1, "Alida: wrote %u bytes through the original save script", (uint)save.size());
 	}
 
-	_runtime.setGlobal("selectors", Common::String());
-	_runtime.setGlobal("rod", Common::String());
-	_runtime.setGlobal("cab", Common::String());
+	for (const char *key : keys)
+		_runtime.setGlobal(key, Common::String());
 	if (native) {
 		const Common::Error result = g_engine->loadGameState(slot);
 		if (result.getCode() != Common::kNoError) {
@@ -1501,9 +1516,11 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 		error.message = Common::String::format("The Alida save restored card %s instead of %s", activeCard().c_str(), destination);
 		return false;
 	}
-	if (_runtime.global("selectors") != selectors || _runtime.global("rod") != rod || _runtime.global("cab") != cab) {
-		error.message = "The original save did not preserve the inventory and puzzle state";
-		return false;
+	for (uint i = 0; i < ARRAYSIZE(keys); ++i) {
+		if (_runtime.global(keys[i]) != saved[i]) {
+			error.message = Common::String::format("The original save did not restore %s", keys[i]);
+			return false;
+		}
 	}
 	debug(1, "Alida: saved and restored '%s' with the original scripts", destination);
 	return true;
@@ -1840,6 +1857,56 @@ bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: activated both Planet switches and composed %u image or video layers", drawn);
+	return verifySaveRoundtrip(3, "planetCentre", error);
+}
+
+bool BootstrapHost::verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (_runtime.global("liteSwitchEast") != "1" || _runtime.global("liteSwitchWest") != "1") {
+		error.message = "The Planet save did not retain both activated switches";
+		return false;
+	}
+	if (!followHotspots(Common::Array<Common::String>(5, "forward"), "TFlyerSeatPL->JA", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+
+	// An incorrect code must leave the seat and the console available.
+	if (!clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "TFlyerSeatPL->JA" || _runtime.global("TFlyerPLswitch") != "0") {
+		error.message = "The Planet T-Flyer accepted its initial code";
+		return false;
+	}
+	debug(1, "Alida: the Planet T-Flyer refused the initial code");
+
+	const char *const buttons[] = {"A", "B", "C", "D"};
+	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+		const Common::String code = _runtime.global("TfPl");
+		if (code.size() != ARRAYSIZE(buttons) || code[i] < '1' || code[i] > '6') {
+			error.message = "The Planet T-Flyer has an invalid code";
+			return false;
+		}
+		const uint presses = (8 - (code[i] - '0')) % 6;
+		for (uint press = 0; press < presses; ++press) {
+			if (!clickControl(buttons[i], "mouseDown", error))
+				return false;
+		}
+	}
+	if (_runtime.global("TfPl") != "2222") {
+		error.message = "The Planet T-Flyer buttons did not change the puzzle code";
+		return false;
+	}
+	if (!clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "TFlyerSeatJA->PL" || _runtime.global("TFlyerPLswitch") != "1") {
+		error.message = "The Planet T-Flyer did not arrive at Jack";
+		return false;
+	}
+	uint drawn;
+	if (!followHotspots({"forward"}, "jackWalkFirst", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: solved the Planet T-Flyer puzzle and arrived at Jack with %u image or video layers", drawn);
 	return true;
 }
 
@@ -2075,8 +2142,15 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
-			const bool passed = host.activeCard() == "wharfSouth" ? host.verifyLightPuzzle(frame, projectorData, error) :
-			                    host.verifyPrisonClues(frame, projectorData, error);
+			saveSession = &host;
+			bool passed;
+			if (host.activeCard() == "wharfSouth")
+				passed = host.verifyLightPuzzle(frame, projectorData, error);
+			else if (host.activeCard() == "planetCentre")
+				passed = host.verifyPlanetFlyer(frame, projectorData, error);
+			else
+				passed = host.verifyPrisonClues(frame, projectorData, error);
+			saveSession = nullptr;
 			return passed ? MessageResult::Handled : MessageResult::Failed;
 		}
 	}

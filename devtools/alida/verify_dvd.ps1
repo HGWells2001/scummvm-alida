@@ -200,7 +200,22 @@ if ($light -notmatch "Alida: launcher restored card 'wharfSouth' with selectors 
     $light -notmatch 'Alida: rode the T-Runner to the Planet and composed [1-9]\d* image or video layers' -or
     $light -notmatch 'Alida: turned on the original Planet switch liteSwitchEast' -or
     $light -notmatch 'Alida: turned on the original Planet switch liteSwitchWest' -or
-    $light -notmatch 'Alida: activated both Planet switches and composed [1-9]\d* image or video layers') {
-    throw "The light puzzle, T-Runner trip or Planet switches failed. See $($run.FullName)."
+    $light -notmatch 'Alida: activated both Planet switches and composed [1-9]\d* image or video layers' -or
+    $light -notmatch "Alida: saved and restored 'planetCentre' with the original scripts") {
+    throw "The light puzzle, T-Runner trip, Planet switches or third save slot failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, both save slots, launcher loading, prison signal, light puzzle, Planet trip and both Planet switches passed. Logs in $($run.FullName)."
+$slots = Invoke-ScummVM 'verify-planet-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*3\s+Alida verification 3') {
+    throw "The Planet save is missing from the launcher. See $($run.FullName)."
+}
+$flyer = Invoke-ScummVM 'verify-planet-flyer' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=3', $target
+) -TimeoutSeconds 125
+if ($flyer -notmatch "Alida: launcher restored card 'planetCentre' with selectors '11113'" -or
+    $flyer -notmatch "Alida: player 'tempMovie' finished 'TFlyerHatchOpenPlanetExt F\.mov' after 175 frames" -or
+    $flyer -notmatch 'Alida: the Planet T-Flyer refused the initial code' -or
+    $flyer -notmatch "Alida: player 'tempMovie' finished 'TFlyerPL-\)JA F\.mov' after 1134 frames" -or
+    $flyer -notmatch 'Alida: solved the Planet T-Flyer puzzle and arrived at Jack with [1-9]\d* image or video layers') {
+    throw "The Planet T-Flyer puzzle or its trip to Jack failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, three save slots, launcher loading, prison signal, Planet puzzles and Jack arrival passed. Logs in $($run.FullName)."
