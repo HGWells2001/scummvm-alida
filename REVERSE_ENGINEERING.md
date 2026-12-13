@@ -25,6 +25,8 @@ Le 740 card costituiscono un blocco consecutivo. Il corpo di ogni card segue il 
 
 La sezione dei controlli della radice termina a `0x5bd4a5`, dove inizia un sottostack con tag `0x03`. Sono riconosciuti 2.536 pulsanti, 968 immagini, 169 grafiche, 8 player, 6 campi e 5 gruppi. Il lettore risolve tutti i riferimenti di card sugli oggetti di primo livello. Le immagini comprendono 764 segnaposto senza bitmap, 108 riferimenti esterni, 50 PNG e 46 JPEG incorporati. I 96 flussi incorporati sono decodificati direttamente dall'eseguibile. I dati specifici del rendering e le proprietà non utilizzate dal lettore sono ancora da modellare.
 
+I sette sottostack iniziano a `0x5bd4a5`, `0x5c10d2`, `0x5c99e3`, `0x5d1fc6`, `0x5d2ba7`, `0x5d8e0a` e `0x5deac9`. Hanno complessivamente sette card e 135 controlli. Il tag di fine stream `0x00` si trova a `0x5fa11b`, l’ultimo byte del file. La decodifica di tutte le immagini incorporate è stata verificata per la radice. Gli asset incorporati nei sottostack richiedono una verifica dedicata.
+
 I record oggetto usano campi condizionali. I nomi legacy hanno una lunghezza a 16 bit big-endian, incluso il terminatore quando non vuoti. Gli script lunghi usano una lunghezza a 32 bit. Le proprietà legacy iniziano con conteggio e flag a 32 bit, chiavi con prefisso a 8 bit e valori con prefisso a 16 o 32 bit. Gli stati di salvataggio rimangono da ricostruire. La ricognizione ha usato il formato documentato dal runtime pubblico come riscontro e ha verificato gli offset sui byte della copia locale. [Sorgenti LiveCode di riferimento](https://github.com/livecode/livecode/tree/4606a10ea10b16d5071d0f9f263ccdd7ede8b31d/engine/src)
 
 ## Risorse multimediali

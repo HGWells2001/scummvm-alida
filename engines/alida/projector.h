@@ -71,6 +71,12 @@ struct ControlRecord {
 	uint32 imageSize = 0;
 };
 
+struct StackData {
+	StackHeader header;
+	Common::Array<CardRecord> cards;
+	Common::Array<ControlRecord> controls;
+};
+
 // Reads the root object of an unencrypted MetaCard 2.4 Windows projector.
 bool readProjector(Common::SeekableReadStream &file, StackHeader &header);
 
@@ -78,8 +84,11 @@ bool readProjector(Common::SeekableReadStream &file, StackHeader &header);
 bool readCards(Common::SeekableReadStream &file, const StackHeader &stack,
                Common::Array<CardRecord> &cards, int64 &controlOffset);
 
-// Reads the controls and group hierarchy of the root stack.
+// Reads controls and groups, leaving the stream at the following stack or end tag.
 bool readControls(Common::SeekableReadStream &file, int64 offset, Common::Array<ControlRecord> &controls);
+
+// Reads the remaining stacks at the current stream position.
+bool readSubstacks(Common::SeekableReadStream &file, byte charset, Common::Array<StackData> &substacks);
 
 } // namespace Alida
 

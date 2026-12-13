@@ -546,7 +546,7 @@ bool readControls(Common::SeekableReadStream &file, int64 offset,
 		const int64 start = file.pos();
 		const byte tag = file.readByte();
 		if (tag == kEnd || tag == kStack) {
-			if (!groups.empty())
+			if (!groups.empty() || !file.seek(start))
 				return false;
 			controls = Common::move(found);
 			return true;
@@ -573,6 +573,32 @@ bool readControls(Common::SeekableReadStream &file, int64 offset,
 			groups.push_back(found.size());
 		}
 		found.push_back(Common::move(control));
+	}
+	return false;
+}
+
+bool readSubstacks(Common::SeekableReadStream &file, byte charset, Common::Array<StackData> &substacks) {
+	Common::Array<StackData> found;
+	while (canRead(file, 1)) {
+		StackData stack;
+		stack.header.offset = file.pos();
+		stack.header.charset = charset;
+
+		const byte tag = file.readByte();
+		if (tag == kEnd) {
+			substacks = Common::move(found);
+			return true;
+		}
+		if (tag != kStack || !readObjectHeader(file, stack.header.object) || stack.header.object.bounds.isEmpty())
+			return false;
+
+		stack.header.bodyOffset = file.pos();
+		int64 controlsOffset;
+		if (!readCards(file, stack.header, stack.cards, controlsOffset) ||
+		    !readControls(file, controlsOffset, stack.controls))
+			return false;
+
+		found.push_back(Common::move(stack));
 	}
 	return false;
 }

@@ -88,6 +88,21 @@ public:
 		}
 
 		debug(1, "Alida: read %u controls; %u card control references unresolved", controls.size(), missing);
+		Common::Array<StackData> substacks;
+		if (!readSubstacks(*stream, stack.charset, substacks)) {
+			warning("Alida: could not read the MetaCard substacks");
+			return Common::Error(Common::kReadingFailed, "Could not read the MetaCard substacks");
+		}
+
+		uint subCards = 0;
+		uint subControls = 0;
+		for (const StackData &substack : substacks) {
+			subCards += substack.cards.size();
+			subControls += substack.controls.size();
+		}
+		debug(1, "Alida: read %u substacks, %u cards and %u controls in substacks",
+		      substacks.size(), subCards, subControls);
+
 		if (debugChannelSet(-1, kDebugVerifyData)) {
 			const bool mediaPassed = verifyMedia(root);
 			const bool embeddedPassed = verifyEmbeddedImages(*stream, controls);

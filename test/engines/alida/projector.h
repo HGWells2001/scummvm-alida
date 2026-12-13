@@ -133,6 +133,29 @@ public:
 		}
 	}
 
+	void testReadsSubstackBetweenControlSections() {
+		byte data[96] = {};
+		data[0] = 3; // Substack
+		WRITE_BE_UINT32(data + 1, 200);
+		WRITE_BE_UINT16(data + 21, 320);
+		WRITE_BE_UINT16(data + 23, 200);
+		data[37] = 4; // Card, after the stack fields
+		WRITE_BE_UINT32(data + 38, 210);
+		WRITE_BE_UINT16(data + 58, 320);
+		WRITE_BE_UINT16(data + 60, 200);
+		data[62] = 0; // No controls in this substack
+
+		Common::MemoryReadStream stream(data, 63);
+		Common::Array<Alida::StackData> substacks;
+		TS_ASSERT(Alida::readSubstacks(stream, 0, substacks));
+		TS_ASSERT_EQUALS(substacks.size(), 1U);
+		if (substacks.size() == 1) {
+			TS_ASSERT_EQUALS(substacks[0].header.object.id, 200U);
+			TS_ASSERT_EQUALS(substacks[0].cards.size(), 1U);
+			TS_ASSERT(substacks[0].controls.empty());
+		}
+	}
+
 	void testReadsOverlayWithLongScript() {
 		byte data[1024];
 		makeProjector(data);
