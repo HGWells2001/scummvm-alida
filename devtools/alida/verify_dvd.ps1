@@ -126,7 +126,14 @@ if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch 'Alida: reached the Pioneer entry and composed [1-9]\d* image or video layers' -or
     $intro -notmatch 'Alida: picked up and replaced the Pioneer rod' -or
     $intro -notmatch "Alida: player 'tempMovie' finished 'selector21\.mov' after 16 frames" -or
-    $intro -notmatch "Alida: advanced Pioneer house 2's selector and composed 2 image or video layers") {
-    throw "The new-game script, opening movie or route to the Pioneer selector failed. See $($run.FullName)."
+    $intro -notmatch "Alida: advanced Pioneer house 2's selector and composed 2 image or video layers" -or
+    $intro -notmatch "Alida: cycled Pioneer house 2's selector back to position 1" -or
+    $intro -notmatch "Alida: player 'tempMovie' finished 'selector11\.mov' after 16 frames" -or
+    $intro -notmatch "Alida: set Pioneer house 1's selector and retained the rod, with 2 image or video layers") {
+    throw "The new-game script, opening movie or route to the first two Pioneer selectors failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and navigation to the Pioneer selector passed. Logs in $($run.FullName)."
+$house2Clips = [regex]::Matches($intro, "Alida: player 'tempMovie' finished 'selector2[1-5]\.mov' after 16 frames")
+if ($house2Clips.Count -ne 5) {
+    throw "The Pioneer house 2 selector did not run all five original clips. See $($run.FullName)."
+}
+Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and navigation to the first two Pioneer selectors passed. Logs in $($run.FullName)."

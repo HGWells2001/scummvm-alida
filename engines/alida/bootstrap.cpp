@@ -250,6 +250,7 @@ private:
 	uint controlLayer(const ControlRecord *target) const;
 	uint controlLayer(uint index, const ControlRecord *target, uint &layer) const;
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
+	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
 	const ObjectHeader *scriptObject(uint script) const;
 	ControlRecord *scriptControl(uint script);
 	bool refreshFrame(ScriptError &error);
@@ -1256,6 +1257,17 @@ bool BootstrapHost::clickControl(const Common::String &name, const Common::Strin
 	return false;
 }
 
+bool BootstrapHost::followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error) {
+	for (const Common::String &name : names) {
+		if (!clickControl(name, "mouseUp", error))
+			return false;
+	}
+	if (activeCard() == destination)
+		return true;
+	error.message = Common::String::format("Expected card %s after the hotspot sequence, found %s", destination, activeCard().c_str());
+	return false;
+}
+
 bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -1348,20 +1360,14 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		error.message = "The arrival hotspot did not leave the carriage";
 		return false;
 	}
-	if (!clickControl("left", "mouseUp", error) || !clickControl("forward", "mouseUp", error) ||
-	    !clickControl("forward", "mouseUp", error))
+	if (!followHotspots({"left", "forward", "forward"}, "P->CEntry", error))
 		return false;
-	if (activeCard() != "P->CEntry") {
-		error.message = "The cave tunnel did not reach the Pioneer entry";
-		return false;
-	}
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: reached the Pioneer entry and composed %u image or video layers", drawn);
-	if (!clickControl("forward", "mouseUp", error) || !clickControl("left", "mouseUp", error) ||
-	    !clickControl("forward", "mouseUp", error) || !clickControl("left", "mouseUp", error))
+	if (!followHotspots({"forward", "left", "forward", "left"}, "pioneerHouse2Selctr", error))
 		return false;
-	if (activeCard() != "pioneerHouse2Selctr" || _runtime.global("spun") != "1") {
+	if (_runtime.global("spun") != "1") {
 		error.message = "The Pioneer path did not reach house 2's selector";
 		return false;
 	}
@@ -1388,6 +1394,30 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: advanced Pioneer house 2's selector and composed %u image or video layers", drawn);
+	for (uint position = 2; position <= 5; ++position) {
+		if (!clickControl(Common::String::format("pos %u", position), "mouseDown", error))
+			return false;
+		const uint next = position % 5 + 1;
+		const Common::String state = _runtime.global("selectors");
+		if (state.size() < 2 || state[1] != char('0' + next)) {
+			error.message = Common::String::format("House 2's selector did not reach position %u", next);
+			return false;
+		}
+	}
+	debug(1, "Alida: cycled Pioneer house 2's selector back to position 1");
+	if (!clickControl("pickUpRod", "mouseDown", error))
+		return false;
+	if (!followHotspots({"right", "right", "forward"}, "pioneerMainPathSecond", error) ||
+	    !followHotspots({"left", "forward", "forward"}, "pioneerHouse1Selctr", error) ||
+	    !clickControl("pos 1", "mouseDown", error))
+		return false;
+	if (_runtime.global("selectors") != "21113" || _runtime.global("rod") != "1") {
+		error.message = "The two Pioneer selectors or the carried rod did not retain their values";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: set Pioneer house 1's selector and retained the rod, with %u image or video layers", drawn);
 	return true;
 }
 
