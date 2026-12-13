@@ -260,12 +260,19 @@ if ($observatory -notmatch "Alida: launcher restored card 'jackWalkFirst' with s
 }
 $moon = Invoke-ScummVM 'verify-moon' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=1', $target
-) -TimeoutSeconds 160
+) -TimeoutSeconds 260
 if ($moon -notmatch "Alida: launcher restored card 'wharfSouth' with selectors '11113'" -or
     $moon -notmatch "Alida: player 'tempMovie' finished 'blackTines\.mov' after 40 frames" -or
     $moon -notmatch 'Alida: solved both original Moon tone melodies' -or
     $moon -notmatch "Alida: player 'tempMovie' finished 'TRunnerFC-\)SWspin&trip F\.mov' after 696 frames" -or
-    $moon -notmatch 'Alida: rode the Moon T-Runner to the Switch and composed [1-9]\d* image or video layers') {
-    throw "The Moon melodies or the T-Runner trip to the Switch failed. See $($run.FullName)."
+    $moon -notmatch 'Alida: rode the Moon T-Runner to the Switch and composed [1-9]\d* image or video layers' -or
+    $moon -notmatch "Alida: player 'tempMovie' finished 'TFlyerSW-\)CO 0 F\.mov' after 1272 frames" -or
+    $moon -notmatch 'Alida: solved the Switch T-Flyer puzzle and reached the Study passage with [1-9]\d* image or video layers' -or
+    $moon -notmatch "Alida: saved and restored 'studyTflyer' with the original scripts") {
+    throw "The Moon melodies, Switch transport or Study flight and save failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, five save slots, Planet and Mangrove puzzles, the Observatory and the Moon route passed. Logs in $($run.FullName)."
+$slots = Invoke-ScummVM 'verify-study-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*6\s+Alida verification 6') {
+    throw "The Study save is missing from the launcher. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, six save slots, Planet and Mangrove puzzles, the Observatory and the trip to the Study passed. Logs in $($run.FullName)."

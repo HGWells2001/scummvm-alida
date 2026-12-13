@@ -30,8 +30,10 @@ Il quinto slot conserva i pianeti, le lampade e i progressi precedenti. Il caric
 
 Una prova dalla zona del molo, con il canale `verifymoon`, raggiunge lo strumento della Luna. Suona entrambe le melodie attraverso i tasti originali e verifica i due cambi di stato. Il T-Runner riproduce i 696 fotogrammi del trasferimento e la prova scende nella Camera B.
 
+La prova dalla Camera B attraversa la Camera C e apre il portello del T-Flyer. Il tastierino accetta la combinazione della versione Windows e il viaggio prosegue fino al passaggio dello Studio. Il sesto slot conserva entrambi gli enigmi e lo script ripristina la zona del T-Flyer dello Studio.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-La prova `verifymoon` termina a `BchamberSecond` (4971), con orientamento 2. Attraversare le Camere B e C, aprire il portello del T-Flyer e verificare il viaggio verso lo Studio. La prova dell’Osservatorio termina ancora a `observFirst` (5665), con orientamento 2.
+La prova `verifymoon` crea lo slot 6 nel passaggio dello Studio. Il caricamento ripristina `studyTflyer` (5169), con orientamento 10. Uscire verso il Conservatorio e verificare il modello centrale. Nel finale positivo si libera prima Arin e si ritorna alla balconata dopo la sequenza del plettro. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)

@@ -248,6 +248,7 @@ public:
 	bool verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -290,6 +291,7 @@ private:
 	uint controlLayer(uint index, const ControlRecord *target, uint &layer) const;
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
 	bool followHotspots(const Common::Array<Common::String> &names, const char *destination, ScriptError &error);
+	bool enterFlyerCode(const char *state, const char *solution, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
 	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error);
 	bool canSaveGame() const override;
@@ -1539,7 +1541,7 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 	const char *const keys[] = {
 		"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch",
 		"jackImagerSys1", "jackImagerSys2", "jackImagerSys3", "jackImagerSys4",
-		"NEHut", "SEHut", "SWHut", "NWHut"
+		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "TFlyerSwitch"
 	};
 	Common::Array<Common::String> saved;
 	for (const char *key : keys)
@@ -1903,12 +1905,16 @@ bool BootstrapHost::verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::Se
 	    !followHotspots({"left", "forward", "forward", "right"}, "moontone", error))
 		return false;
 
-	const Common::Array<Common::String> melodies[] = {
-		{"c hi", "b", "g", "d", "e"},
-		{"c lo", "a", "g", "c#", "c hi", "d#", "f", "g#", "f#", "e"}
+	struct Melody {
+		Common::Array<Common::String> notes;
+		const char *result;
 	};
-	for (const Common::Array<Common::String> &melody : melodies) {
-		for (const Common::String &note : melody) {
+	const Melody melodies[] = {
+		{{"c hi", "b", "g", "d", "e"}, "down"},
+		{{"c lo", "a", "g", "c#", "c hi", "d#", "f", "g#", "f#", "e"}, "out"}
+	};
+	for (const Melody &melody : melodies) {
+		for (const Common::String &note : melody.notes) {
 			if (!clickControl(note, "mouseDown", error))
 				return false;
 			Common::String paused;
@@ -1928,9 +1934,8 @@ bool BootstrapHost::verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::Se
 			}
 		}
 
-		const char *const expected = &melody == &melodies[0] ? "down" : "out";
-		if (_runtime.global("mTone") != expected) {
-			error.message = Common::String::format("The Moon tone puzzle did not reach state %s", expected);
+		if (_runtime.global("mTone") != melody.result) {
+			error.message = Common::String::format("The Moon tone puzzle did not reach state %s", melody.result);
 			return false;
 		}
 	}
@@ -1947,7 +1952,25 @@ bool BootstrapHost::verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::Se
 	if (!followHotspots({"forward"}, "BchamberSecond", error) || !compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: rode the Moon T-Runner to the Switch and composed %u image or video layers", drawn);
-	return true;
+	return verifySwitchFlyer(frame, projector, error);
+}
+
+bool BootstrapHost::verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!followHotspots({"left", "forward", "forward"}, "CchamberEntry", error) ||
+	    !followHotspots({"toTFlyer", "forward", "forward"}, "switchTFlyerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error) ||
+	    !enterFlyerCode("TfSw", "4651", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "studyTFlyerSeat" || _runtime.global("TFlyerSwitch") != "1") {
+		error.message = "The Switch T-Flyer did not arrive at the Study";
+		return false;
+	}
+	uint drawn;
+	if (!followHotspots({"forward", "forward"}, "studyTflyerAccess", error) || !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: solved the Switch T-Flyer puzzle and reached the Study passage with %u image or video layers", drawn);
+	return verifySaveRoundtrip(6, "studyTflyer", error);
 }
 
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
@@ -1979,6 +2002,30 @@ bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common
 	return verifySaveRoundtrip(3, "planetCentre", error);
 }
 
+bool BootstrapHost::enterFlyerCode(const char *state, const char *solution, ScriptError &error) {
+	const char *const buttons[] = {"A", "B", "C", "D"};
+	const Common::String code = _runtime.global(state);
+	if (code.size() != ARRAYSIZE(buttons)) {
+		error.message = "The T-Flyer code does not have four symbols";
+		return false;
+	}
+	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+		if (code[i] < '1' || code[i] > '6') {
+			error.message = "The T-Flyer has an invalid symbol";
+			return false;
+		}
+		const uint presses = (solution[i] - code[i] + 6) % 6;
+		for (uint press = 0; press < presses; ++press) {
+			if (!clickControl(buttons[i], "mouseDown", error))
+				return false;
+		}
+	}
+	if (_runtime.global(state) == solution)
+		return true;
+	error.message = "The T-Flyer buttons did not produce the requested code";
+	return false;
+}
+
 bool BootstrapHost::verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -1999,24 +2046,7 @@ bool BootstrapHost::verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::S
 	}
 	debug(1, "Alida: the Planet T-Flyer refused the initial code");
 
-	const char *const buttons[] = {"A", "B", "C", "D"};
-	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
-		const Common::String code = _runtime.global("TfPl");
-		if (code.size() != ARRAYSIZE(buttons) || code[i] < '1' || code[i] > '6') {
-			error.message = "The Planet T-Flyer has an invalid code";
-			return false;
-		}
-		const uint presses = (8 - (code[i] - '0')) % 6;
-		for (uint press = 0; press < presses; ++press) {
-			if (!clickControl(buttons[i], "mouseDown", error))
-				return false;
-		}
-	}
-	if (_runtime.global("TfPl") != "2222") {
-		error.message = "The Planet T-Flyer buttons did not change the puzzle code";
-		return false;
-	}
-	if (!clickControl("TRunnerActivator", "mouseDown", error))
+	if (!enterFlyerCode("TfPl", "2222", error) || !clickControl("TRunnerActivator", "mouseDown", error))
 		return false;
 	if (activeCard() != "TFlyerSeatJA->PL" || _runtime.global("TFlyerPLswitch") != "1") {
 		error.message = "The Planet T-Flyer did not arrive at Jack";
