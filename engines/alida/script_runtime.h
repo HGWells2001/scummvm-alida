@@ -23,6 +23,7 @@
 
 #include "alida/script.h"
 #include "common/hash-str.h"
+#include "common/ptr.h"
 
 namespace Alida {
 
@@ -47,6 +48,8 @@ public:
 	virtual bool pathExists(const Common::String &path, bool directory, bool &exists) { return false; }
 	virtual bool openFile(const Common::String &path, bool open) { return false; }
 	virtual bool readFile(const Common::String &path, uint length, Common::String &value) { return false; }
+	virtual bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
+	                          Common::String &value) { return false; }
 	virtual bool runCommand(uint script, const Common::String &name, const Common::Array<Common::String> &arguments) = 0;
 };
 
@@ -56,7 +59,7 @@ public:
 
 	// Script IDs are assigned in order. Parent resolution is supplied as a
 	// message path because a shared control can appear on different cards.
-	bool addScript(const Common::String &source);
+	bool addScript(const Common::String &source, uint *id = nullptr);
 	MessageResult send(const Common::Array<uint> &path, const Common::String &message,
 	                   const Common::Array<Common::String> &arguments, ScriptError &error);
 	Common::String global(const Common::String &name) const;
@@ -73,10 +76,10 @@ private:
 	friend class Invocation;
 
 	MessageResult dispatch(const Common::Array<uint> &path, uint first, const Common::String &message,
-	                       const Common::Array<Common::String> &arguments, ScriptError &error, uint depth);
+	                       const Common::Array<Common::String> &arguments, ScriptError &error, uint depth, Common::String *value = nullptr);
 
 	ScriptHost &_host;
-	Common::Array<Script> _scripts;
+	Common::Array<Common::SharedPtr<Script>> _scripts;
 	Variables _globals;
 	Common::String _itemDelimiter = ",";
 };

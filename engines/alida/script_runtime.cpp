@@ -252,14 +252,61 @@ bool applyBinary(const Token &op, const Common::String &a, const Common::String 
 	return true;
 }
 
+bool convertBase(const Common::Array<Common::String> &args, Common::String &out) {
+	double from, to;
+	if (args.size() != 3 || !asNumber(args[1], from) || !asNumber(args[2], to) ||
+	    from < 2 || from > 36 || to < 2 || to > 36 || from != (uint)from || to != (uint)to)
+		return false;
+
+	static const char digits[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+	const Common::String &text = args[0];
+	const bool minus = text.hasPrefix("-");
+	uint pos = minus || text.hasPrefix("+") ? 1 : 0;
+	if (pos == text.size())
+		return false;
+
+	uint64 number = 0;
+	const uint fromBase = from;
+	const uint toBase = to;
+	for (; pos < text.size(); ++pos) {
+		const byte c = text[pos];
+		uint digit = 36;
+		if (c >= '0' && c <= '9')
+			digit = c - '0';
+		else if (c >= 'A' && c <= 'Z')
+			digit = c - 'A' + 10;
+		else if (c >= 'a' && c <= 'z')
+			digit = c - 'a' + 10;
+		if (digit >= fromBase || number > (~uint64(0) - digit) / fromBase)
+			return false;
+		number = number * fromBase + digit;
+	}
+
+	char buffer[66];
+	uint offset = ARRAYSIZE(buffer);
+	do {
+		buffer[--offset] = digits[number % toBase];
+		number /= toBase;
+	} while (number);
+	if (minus && buffer[offset] != '0')
+		buffer[--offset] = '-';
+	out = Common::String(buffer + offset, ARRAYSIZE(buffer) - offset);
+	return true;
+}
+
+struct Argument {
+	uint first;
+	uint end;
+};
+
 } // namespace
 
 class ScriptRuntime::Invocation {
 public:
 	Invocation(ScriptRuntime &runtime, const Common::Array<uint> &path, uint pathIndex,
-	           const Handler &handler, ScriptError &error, uint depth)
-		: _runtime(runtime), _path(path), _pathIndex(pathIndex), _script(runtime._scripts[path[pathIndex]]),
-		  _handler(handler), _error(error), _depth(depth) {}
+	           const Handler &handler, ScriptError &error, uint depth, Common::String *returnValue)
+		: _runtime(runtime), _path(path), _pathIndex(pathIndex), _script(*runtime._scripts[path[pathIndex]]),
+		  _handler(handler), _error(error), _depth(depth), _returnValue(returnValue) {}
 
 	enum class Flow { Continue, Stop, Pass, Error };
 
@@ -293,6 +340,8 @@ private:
 
 	bool fail(const char *text, uint offset);
 	bool evaluate(uint first, uint end, Common::String &value, uint depth = 0);
+	bool function(uint first, uint end, Common::String &value, uint depth);
+	bool binaryDecode(const Common::Array<Argument> &arguments, Common::String &value, uint depth);
 	bool textRange(uint first, uint end, TextRange &result, uint depth, bool writing);
 	bool replaceText(const TextRange &target, uint begin, uint end, const Common::String &value);
 	bool fileExpression(uint first, uint end, Common::String &value, uint depth);
@@ -302,7 +351,7 @@ private:
 	Flow line(uint first, uint end);
 	Flow statement(uint first, uint end);
 	Common::String valueOf(const Common::String &name) const;
-	void assign(const Common::String &name, const Common::String &value);
+	bool assign(const Common::String &name, const Common::String &value);
 
 	ScriptRuntime &_runtime;
 	const Common::Array<uint> &_path;
@@ -311,13 +360,17 @@ private:
 	const Handler &_handler;
 	ScriptError &_error;
 	uint _depth;
+	Common::String *_returnValue;
 	Tokens _tokens;
 	Variables _local;
+	Variables _constants;
 	Variables _globalNames;
 	Common::Array<Block> _blocks;
 };
 
 bool ScriptRuntime::Invocation::fail(const char *text, uint offset) {
+	if (!_error.message.empty())
+		return false;
 	_error.message = text;
 	_error.handler = _handler.name;
 	_error.script = _path[_pathIndex];
@@ -341,6 +394,8 @@ bool ScriptRuntime::Invocation::reference(uint first, uint end, Common::String &
 }
 
 Common::String ScriptRuntime::Invocation::valueOf(const Common::String &name) const {
+	if (_constants.contains(name))
+		return _constants[name];
 	if (_globalNames.contains(name))
 		return _runtime.global(name);
 	if (_local.contains(name))
@@ -356,11 +411,14 @@ Common::String ScriptRuntime::Invocation::valueOf(const Common::String &name) co
 	return name;
 }
 
-void ScriptRuntime::Invocation::assign(const Common::String &name, const Common::String &value) {
+bool ScriptRuntime::Invocation::assign(const Common::String &name, const Common::String &value) {
+	if (_constants.contains(name))
+		return false;
 	if (_globalNames.contains(name))
 		_runtime._globals[name] = value;
 	else
 		_local[name] = value;
+	return true;
 }
 
 bool ScriptRuntime::Invocation::fileExpression(uint first, uint end, Common::String &value, uint depth) {
@@ -496,10 +554,94 @@ bool ScriptRuntime::Invocation::textRange(uint first, uint end, TextRange &resul
 bool ScriptRuntime::Invocation::replaceText(const TextRange &target, uint begin, uint end, const Common::String &value) {
 	const Common::String text = target.text.substr(0, begin) + value + target.text.substr(end);
 	if (!target.variable.empty()) {
-		assign(target.variable, text);
-		return true;
+		return assign(target.variable, text);
 	}
 	return !target.property.empty() && _runtime._host.setProperty(_path[_pathIndex], target.property, text);
+}
+
+bool ScriptRuntime::Invocation::binaryDecode(const Common::Array<Argument> &arguments, Common::String &value, uint depth) {
+	static const char digits[] = "0123456789abcdef";
+	Common::String format, data;
+	if (arguments.size() < 3 || !evaluate(arguments[0].first, arguments[0].end, format, depth + 1) ||
+	    !evaluate(arguments[1].first, arguments[1].end, data, depth + 1))
+		return false;
+
+	Common::Array<Common::String> values;
+	uint offset = 0;
+	for (uint pos = 0; pos < format.size();) {
+		const byte code = format[pos++];
+		if (code != 'H' && code != 'h')
+			return false;
+
+		const uint first = pos;
+		uint count = 0;
+		while (pos < format.size() && isDigit(format[pos])) {
+			if (count > 104857)
+				return false;
+			count = count * 10 + format[pos++] - '0';
+		}
+		if (pos == first)
+			count = 1;
+
+		const uint bytes = (count + 1) / 2;
+		if (bytes > data.size() - offset)
+			break;
+
+		Common::String formatValue;
+		for (uint n = 0; n < count; ++n) {
+			const byte c = data[offset + n / 2];
+			const bool high = ((n % 2) == 0) == (code == 'H');
+			formatValue += digits[(high ? c >> 4 : c) & 0x0f];
+		}
+		offset += bytes;
+		values.push_back(formatValue);
+	}
+
+	if (values.size() > arguments.size() - 2)
+		return false;
+	for (uint n = 2; n < values.size() + 2; ++n) {
+		const Argument &destination = arguments[n];
+		if (destination.first + 1 != destination.end || _tokens[destination.first].kind != TokenKind::Word)
+			return false;
+		const Common::String &name = _tokens[destination.first].value;
+		if (_constants.contains(name) || (!_local.contains(name) && !_globalNames.contains(name)))
+			return false;
+	}
+	for (uint n = 0; n < values.size(); ++n)
+		assign(_tokens[arguments[n + 2].first].value, values[n]);
+	value = Common::String::format("%u", values.size());
+	return true;
+}
+
+bool ScriptRuntime::Invocation::function(uint first, uint end, Common::String &value, uint depth) {
+	const Common::String &name = _tokens[first].value;
+	Common::Array<Argument> arguments;
+	uint arg = first + 2;
+	while (arg < end - 1) {
+		const uint comma = findToken(_tokens, arg, end - 1, ",");
+		if (arg == comma || (comma + 1 == end - 1))
+			return false;
+		arguments.push_back({arg, comma});
+		arg = comma + 1;
+	}
+
+	if (name.equalsIgnoreCase("binaryDecode"))
+		return binaryDecode(arguments, value, depth);
+
+	Common::Array<Common::String> values;
+	for (const Argument &argument : arguments) {
+		Common::String evaluated;
+		if (!evaluate(argument.first, argument.end, evaluated, depth + 1))
+			return false;
+		values.push_back(evaluated);
+	}
+
+	if (name.equalsIgnoreCase("baseConvert"))
+		return convertBase(values, value);
+	const MessageResult nested = _runtime.dispatch(_path, _pathIndex, name, values, _error, _depth + 1, &value);
+	if (nested != MessageResult::Unhandled)
+		return nested == MessageResult::Handled;
+	return _runtime._host.callFunction(_path[_pathIndex], name, values, value);
 }
 
 bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &value, uint depth) {
@@ -555,6 +697,9 @@ bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &v
 		value = Common::String::format("%.15g", token.value == "-" ? -number : number);
 		return true;
 	}
+	if (token.kind == TokenKind::Word && isToken(_tokens[first + 1], "(") && isToken(_tokens[end - 1], ")"))
+		return function(first, end, value, depth);
+
 	const uint container = lastItem(first, end);
 	if (container != end) {
 		Common::String items;
@@ -692,6 +837,18 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::line(uint first, uint
 
 ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first, uint end) {
 	const Token &command = _tokens[first];
+	if (isToken(command, "constant")) {
+		Common::String initial;
+		if (first + 3 < end && _tokens[first + 1].kind == TokenKind::Word &&
+		    isToken(_tokens[first + 2], "=") && !_constants.contains(_tokens[first + 1].value) &&
+		    evaluate(first + 3, end, initial)) {
+			_constants[_tokens[first + 1].value] = initial;
+			return Flow::Continue;
+		}
+		fail("Unsupported constant declaration", command.offset);
+		return Flow::Error;
+	}
+
 	if (isToken(command, "global") || isToken(command, "local")) {
 		for (uint i = first + 1; i < end; i += 2) {
 			if (_tokens[i].kind != TokenKind::Word || (i + 1 < end &&
@@ -699,7 +856,19 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 				fail("Invalid variable declaration", command.offset);
 				return Flow::Error;
 			}
-			if (isToken(command, "global"))
+			if (isToken(command, "constant")) {
+		Common::String initial;
+		if (first + 3 < end && _tokens[first + 1].kind == TokenKind::Word &&
+		    isToken(_tokens[first + 2], "=") && !_constants.contains(_tokens[first + 1].value) &&
+		    evaluate(first + 3, end, initial)) {
+			_constants[_tokens[first + 1].value] = initial;
+			return Flow::Continue;
+		}
+		fail("Unsupported constant declaration", command.offset);
+		return Flow::Error;
+	}
+
+	if (isToken(command, "global"))
 				_globalNames[_tokens[i].value] = "";
 			else if (!_local.contains(_tokens[i].value))
 				_local[_tokens[i].value] = "";
@@ -722,6 +891,18 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 	if (isToken(command, "pass") && end == first + 2 &&
 	    _tokens[first + 1].value.equalsIgnoreCase(_handler.name))
 		return Flow::Pass;
+
+	if (isToken(command, "return") && _returnValue) {
+		if (end == first + 1) {
+			_returnValue->clear();
+			return Flow::Stop;
+		}
+		if (evaluate(first + 1, end, *_returnValue))
+			return Flow::Stop;
+		if (_error.message.empty())
+			fail("Unsupported return expression", command.offset);
+		return Flow::Error;
+	}
 
 	if ((isToken(command, "exit") && end == first + 2 &&
 	     _tokens[first + 1].value.equalsIgnoreCase(_handler.name)) ||
@@ -755,8 +936,8 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 			} else if (delimiter == after) {
 				value = valueOf(dest) + value;
 			}
-			assign(dest, value);
-			return Flow::Continue;
+			if (assign(dest, value))
+				return Flow::Continue;
 		}
 		if (hasValue) {
 			TextRange target;
@@ -798,7 +979,17 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 		return Flow::Error;
 	}
 
-	if ((isToken(command, "show") || isToken(command, "hide") || isToken(command, "stop")) &&
+	if (isToken(command, "unlock") && first + 2 < end && isToken(_tokens[first + 1], "screen") &&
+	    isToken(_tokens[first + 2], "with")) {
+		Common::String effect;
+		if (reference(first + 3, end, effect) &&
+		    _runtime._host.runCommand(_path[_pathIndex], "unlock", {"screen", effect}))
+			return Flow::Continue;
+		fail("Unsupported screen effect", command.offset);
+		return Flow::Error;
+	}
+
+	if ((isToken(command, "show") || isToken(command, "hide") || isToken(command, "stop") || isToken(command, "go")) &&
 	    first + 1 < end) {
 		Common::String target;
 		if (reference(first + 1, end, target) &&
@@ -900,12 +1091,14 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::run(const Common::Arr
 	return Flow::Stop;
 }
 
-bool ScriptRuntime::addScript(const Common::String &source) {
-	Script script;
-	script.source = source;
-	if (!indexHandlers(source, script.handlers))
+bool ScriptRuntime::addScript(const Common::String &source, uint *id) {
+	Common::SharedPtr<Script> script(new Script());
+	script->source = source;
+	if (!indexHandlers(source, script->handlers))
 		return false;
-	_scripts.push_back(Common::move(script));
+	if (id)
+		*id = _scripts.size();
+	_scripts.push_back(script);
 	return true;
 }
 
@@ -916,7 +1109,7 @@ MessageResult ScriptRuntime::send(const Common::Array<uint> &path, const Common:
 }
 
 MessageResult ScriptRuntime::dispatch(const Common::Array<uint> &path, uint first, const Common::String &message,
-                                      const Common::Array<Common::String> &arguments, ScriptError &error, uint depth) {
+                                      const Common::Array<Common::String> &arguments, ScriptError &error, uint depth, Common::String *value) {
 	if (depth >= 64) {
 		error.message = "MetaCard message nesting limit reached";
 		error.handler = message;
@@ -928,10 +1121,10 @@ MessageResult ScriptRuntime::dispatch(const Common::Array<uint> &path, uint firs
 			error.handler = message;
 			return MessageResult::Failed;
 		}
-		for (const Handler &handler : _scripts[path[i]].handlers) {
-			if (handler.kind != HandlerKind::Message || !handler.name.equalsIgnoreCase(message))
+		for (const Handler &handler : _scripts[path[i]]->handlers) {
+			if (handler.kind != (value ? HandlerKind::Function : HandlerKind::Message) || !handler.name.equalsIgnoreCase(message))
 				continue;
-			Invocation call(*this, path, i, handler, error, depth);
+			Invocation call(*this, path, i, handler, error, depth, value);
 			const Invocation::Flow result = call.run(arguments);
 			if (result == Invocation::Flow::Error)
 				return MessageResult::Failed;

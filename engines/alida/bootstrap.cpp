@@ -21,10 +21,17 @@
 #include "alida/bootstrap.h"
 
 #include "common/debug.h"
+#include "common/events.h"
 #include "common/fs.h"
 #include "common/ptr.h"
 #include "common/stream.h"
+#include "common/substream.h"
 #include "common/system.h"
+#include "engines/util.h"
+#include "graphics/cursorman.h"
+#include "graphics/managed_surface.h"
+#include "image/jpeg.h"
+#include "image/png.h"
 
 namespace Alida {
 
@@ -92,9 +99,9 @@ bool canSelect(const Selector &selector) {
 	       selector.kind.equalsIgnoreCase("field") || selector.kind.equalsIgnoreCase("graphic");
 }
 
-int findControl(const StackData &stack, int parent, const Selector &selector) {
+int findControl(const StackData &stack, uint card, int parent, const Selector &selector) {
 	int match = -1;
-	uint bestLayer = stack.cards.front().controlIds.size();
+	uint bestLayer = stack.cards[card].controlIds.size();
 	for (uint i = 0; i < stack.controls.size(); ++i) {
 		const ControlRecord &control = stack.controls[i];
 		if (!matchesControl(control, selector))
@@ -112,7 +119,7 @@ int findControl(const StackData &stack, int parent, const Selector &selector) {
 			return i;
 
 		// Traverse the visible groups of the current card in card layer order.
-		const Common::Array<uint32> &layers = stack.cards.front().controlIds;
+		const Common::Array<uint32> &layers = stack.cards[card].controlIds;
 		for (uint layer = 0; layer < bestLayer; ++layer) {
 			if (stack.controls[root].object.id == layers[layer]) {
 				bestLayer = layer;
@@ -153,20 +160,68 @@ bool parseCoordinates(const Common::String &value, int *coordinates, uint count)
 	return true;
 }
 
+class CursorScope {
+public:
+	CursorScope() : _visible(CursorMan.showMouse(true)) {}
+	~CursorScope() {
+		if (_installed)
+			CursorMan.popCursor();
+		CursorMan.showMouse(_visible);
+	}
+
+	void select(const Graphics::Surface &surface, const Common::Point &hotspot) {
+		// The PNG decoder supplies alpha for the DVD's transparent cursors.
+		if (!_installed) {
+			CursorMan.pushCursor(surface, hotspot.x, hotspot.y, 0);
+			_installed = true;
+		} else {
+			CursorMan.replaceCursor(surface, hotspot.x, hotspot.y, 0);
+		}
+	}
+
+private:
+	bool _visible;
+	bool _installed = false;
+};
+
 class BootstrapHost : public ScriptHost {
 public:
 	BootstrapHost(OSystem &system, const Common::FSNode &root, const Common::FSNode &projector,
 	              StackData &mainStack, Common::Array<StackData> &substacks)
-		: _system(system), _root(root), _projector(projector), _mainStack(mainStack), _substacks(substacks) {}
+		: _system(system), _root(root), _projector(projector), _mainStack(mainStack), _substacks(substacks), _runtime(*this), _currentStack(&mainStack) {
+		// MetaCard expects a little-endian REG_DWORD. Use the transition
+		// profile's threshold instead of reading the host Windows registry.
+		const char virtualMhz[] = { '\xdc', '\x05', '\x00', '\x00' };
+		_registry["HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\\~MHz"] =
+			Common::String(virtualMhz, sizeof(virtualMhz));
+	}
 
 	bool getProperty(uint script, const Common::String &ref, Common::String &value) override;
 	bool setProperty(uint script, const Common::String &ref, const Common::String &value) override;
 	bool pathExists(const Common::String &path, bool directory, bool &exists) override;
 	bool openFile(const Common::String &path, bool open) override;
 	bool readFile(const Common::String &path, uint length, Common::String &value) override;
+	bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
+	                  Common::String &value) override;
 	bool runCommand(uint script, const Common::String &name, const Common::Array<Common::String> &arguments) override;
 
+	MessageResult start(ScriptError &error);
+	Common::String language() const { return _runtime.global("subTits"); }
+	Common::String direction() const { return _runtime.global("dirctn"); }
+	Common::String ambience() const { return _runtime.global("ambienceOff"); }
+	Common::String activeCard() const { return _currentStack->cards[_currentCard].object.name; }
+	Common::Rect stackBounds() const { return _currentStack->header.object.bounds; }
+	bool compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, uint &drawn, ScriptError &error) const;
+	bool play(Common::SeekableReadStream &projector, ScriptError &error);
+	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
+
 private:
+	StackData *findStack(const Selector &selector) const;
+	bool scriptId(const ObjectHeader &object, uint &id);
+	bool cardMessage(const Common::String &message);
+	bool go(const Common::String &destination);
+	void visibleControls(Common::Array<uint> &order, int parent) const;
+	bool pointerMessage(int control, const Common::String &message, ScriptError &error);
 	bool resolveProperty(const Common::String &ref, Common::String &property, ObjectHeader *&object,
 	                     ControlRecord *&control);
 	bool resourceNode(const Common::String &path, Common::FSNode &node) const;
@@ -177,10 +232,112 @@ private:
 	StackData &_mainStack;
 	Common::Array<StackData> &_substacks;
 	Common::StringMap _settings;
+	Common::StringMap _registry;
 	Common::String _openPath;
 	Common::ScopedPtr<Common::SeekableReadStream> _file;
 	uint16 _playLoudness = 100;
+	ScriptRuntime _runtime;
+	struct IndexedObject {
+		const ObjectHeader *object;
+		uint script;
+	};
+	Common::Array<IndexedObject> _scriptIds;
+	StackData *_currentStack;
+	uint _currentCard = 0;
+	uint _navigationDepth = 0;
+	bool _openedCard = false;
+	ScriptError _eventError;
 };
+
+StackData *BootstrapHost::findStack(const Selector &selector) const {
+	if (selector.kind.equalsIgnoreCase("stack") && !selector.byId) {
+		if (_mainStack.header.object.name.equalsIgnoreCase(selector.key))
+			return &_mainStack;
+		for (StackData &candidate : _substacks) {
+			if (candidate.header.object.name.equalsIgnoreCase(selector.key))
+				return &candidate;
+		}
+	}
+	return nullptr;
+}
+
+bool BootstrapHost::scriptId(const ObjectHeader &object, uint &id) {
+	for (const IndexedObject &entry : _scriptIds) {
+		if (entry.object == &object) {
+			id = entry.script;
+			return true;
+		}
+	}
+	if (!_runtime.addScript(object.script, &id)) {
+		_eventError.message = "Could not index a MetaCard object script";
+		return false;
+	}
+	_scriptIds.push_back(IndexedObject{&object, id});
+	return true;
+}
+
+bool BootstrapHost::cardMessage(const Common::String &message) {
+	uint stack, card;
+	if (!scriptId(_currentStack->header.object, stack) ||
+	    !scriptId(_currentStack->cards[_currentCard].object, card))
+		return false;
+	return _runtime.send({card, stack}, message, {}, _eventError) != MessageResult::Failed;
+}
+
+MessageResult BootstrapHost::start(ScriptError &error) {
+	uint id;
+	if (!scriptId(_mainStack.header.object, id)) {
+		error = _eventError;
+		return MessageResult::Failed;
+	}
+
+	const MessageResult startup = _runtime.send({id}, "preOpenStack", {}, error);
+	if (startup == MessageResult::Failed && !_eventError.message.empty())
+		error = _eventError;
+	return startup;
+}
+
+bool BootstrapHost::go(const Common::String &destination) {
+	Selector selector;
+	if (!readSelector(destination, selector) || _navigationDepth >= 16)
+		return false;
+
+	StackData *stack = _currentStack;
+	uint card = 0;
+	if (selector.kind.equalsIgnoreCase("stack")) {
+		stack = findStack(selector);
+		if (!stack)
+			return false;
+	} else if (selector.kind.equalsIgnoreCase("card")) {
+		const auto matches = [&selector](const ObjectHeader &object) {
+			if (selector.byId)
+				return Common::String::format("%u", object.id) == selector.key;
+			return object.name.equalsIgnoreCase(selector.key);
+		};
+		while (card < stack->cards.size() && !matches(stack->cards[card].object))
+			++card;
+		if (card == stack->cards.size())
+			return false;
+	} else {
+		return false;
+	}
+
+	++_navigationDepth;
+	const bool switchingStack = stack != _currentStack;
+	bool ok = (!_openedCard || cardMessage("closeCard")) &&
+	          (!switchingStack || cardMessage("closeStack"));
+	if (ok) {
+		_currentStack = stack;
+		_currentCard = card;
+		ok = (!switchingStack || cardMessage("preOpenStack")) &&
+		     cardMessage("preOpenCard") &&
+		     (!switchingStack || cardMessage("openStack")) &&
+		     cardMessage("openCard");
+		_openedCard = ok;
+	}
+	--_navigationDepth;
+	return ok;
+}
 
 bool BootstrapHost::resolveProperty(const Common::String &ref, Common::String &property,
                                     ObjectHeader *&object, ControlRecord *&control) {
@@ -195,22 +352,14 @@ bool BootstrapHost::resolveProperty(const Common::String &ref, Common::String &p
 		return true;
 
 	int index = parts.size() - 1;
-	StackData *stack = &_mainStack;
+	StackData *stack = _currentStack;
 	Selector terminal;
 	if (parts[index].equalsIgnoreCase("this stack")) {
 		--index;
 	} else if (readSelector(parts[index], terminal) && terminal.kind.equalsIgnoreCase("stack") && !terminal.byId) {
-		if (!_mainStack.header.object.name.equalsIgnoreCase(terminal.key)) {
-			stack = nullptr;
-			for (StackData &candidate : _substacks) {
-				if (candidate.header.object.name.equalsIgnoreCase(terminal.key)) {
-					stack = &candidate;
-					break;
-				}
-			}
-			if (!stack)
-				return false;
-		}
+		stack = findStack(terminal);
+		if (!stack)
+			return false;
 		--index;
 	}
 
@@ -220,7 +369,7 @@ bool BootstrapHost::resolveProperty(const Common::String &ref, Common::String &p
 		Selector selector;
 		if (!readSelector(parts[index], selector) || !canSelect(selector))
 			return false;
-		parent = findControl(*stack, parent, selector);
+		parent = findControl(*stack, stack == _currentStack ? _currentCard : 0, parent, selector);
 		if (parent < 0)
 			return false;
 		control = &stack->controls[parent];
@@ -232,6 +381,14 @@ bool BootstrapHost::resolveProperty(const Common::String &ref, Common::String &p
 bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::String &value) {
 	if (ref.equalsIgnoreCase("screenLoc")) {
 		value = Common::String::format("%d,%d", _system.getWidth() / 2, _system.getHeight() / 2);
+		return true;
+	}
+	if (ref.equalsIgnoreCase("systemVersion")) {
+		value = "Windows 5.1";
+		return true;
+	}
+	if (ref.equalsIgnoreCase("QTVersion")) {
+		value = "5.0";
 		return true;
 	}
 	if (ref.equalsIgnoreCase("QTEffects")) {
@@ -254,6 +411,14 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 		if (found == _settings.end())
 			return false;
 		value = found->_value;
+		return true;
+	}
+	if (property.equalsIgnoreCase("visible") || property.equalsIgnoreCase("vis")) {
+		value = (object->flags & (1u << 11)) ? "true" : "false";
+		return true;
+	}
+	if (property.equalsIgnoreCase("filename") && control) {
+		value = control->mediaPath;
 		return true;
 	}
 	if (property.equalsIgnoreCase("filename") && !control) {
@@ -319,6 +484,11 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 		return true;
 	}
 	if (control) {
+		if (property.equalsIgnoreCase("filename") &&
+		    (control->kind == ControlKind::Image || control->kind == ControlKind::Player)) {
+			control->mediaPath = value;
+			return true;
+		}
 		uint32 flag = 0;
 		if (property.equalsIgnoreCase("cantSelect")) {
 			if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false"))
@@ -363,7 +533,7 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 	// Presentation preferences are kept for the active session.
 	static const char *const settings[] = {
 		"lockErrorDialogs", "syncRate", "decorations", "backgroundColor", "resizable",
-		"dontUseQTEffects", "screenGamma", "effectRate", "backDrop", "allowInterrupts"
+		"dontUseQTEffects", "screenGamma", "effectRate", "backDrop", "allowInterrupts", "defaultCursor", "cursor"
 	};
 	for (const char *name : settings) {
 		if (property.equalsIgnoreCase(name)) {
@@ -441,10 +611,32 @@ bool BootstrapHost::readFile(const Common::String &path, uint length, Common::St
 	return !_file->err();
 }
 
+bool BootstrapHost::callFunction(uint script, const Common::String &name,
+                                 const Common::Array<Common::String> &arguments, Common::String &value) {
+	if (name.equalsIgnoreCase("queryRegistry") && arguments.size() == 1) {
+		const auto found = _registry.find(arguments[0]);
+		value = found == _registry.end() ? Common::String() : found->_value;
+		return true;
+	}
+	if (name.equalsIgnoreCase("setRegistry") && arguments.size() == 2) {
+		_registry[arguments[0]] = arguments[1];
+		value = "true";
+		return true;
+	}
+	return false;
+}
+
 bool BootstrapHost::runCommand(uint script, const Common::String &name, const Common::Array<Common::String> &arguments) {
+	if (name.equalsIgnoreCase("go") && arguments.size() == 1)
+		return go(arguments[0]);
+	if (name.equalsIgnoreCase("unlock") && arguments.size() == 2 && arguments[0].equalsIgnoreCase("screen")) {
+		_settings["visualEffect"] = arguments[1];
+		_settings["lockScreen"] = "false";
+		return true;
+	}
 	if ((name.equalsIgnoreCase("lock") || name.equalsIgnoreCase("unlock")) &&
-	    arguments.size() == 1 && arguments[0].equalsIgnoreCase("cursor")) {
-		_settings["lockCursor"] = name.equalsIgnoreCase("lock") ? "true" : "false";
+	    arguments.size() == 1 && (arguments[0].equalsIgnoreCase("cursor") || arguments[0].equalsIgnoreCase("screen"))) {
+		_settings[arguments[0].equalsIgnoreCase("screen") ? "lockScreen" : "lockCursor"] = name.equalsIgnoreCase("lock") ? "true" : "false";
 		return true;
 	}
 	if (arguments.size() == 1 && (name.equalsIgnoreCase("show") ||
@@ -468,23 +660,241 @@ bool BootstrapHost::runCommand(uint script, const Common::String &name, const Co
 	return false;
 }
 
+void BootstrapHost::visibleControls(Common::Array<uint> &order, int parent) const {
+	if (parent < 0) {
+		const Common::Array<uint32> &layers = _currentStack->cards[_currentCard].controlIds;
+		for (uint32 id : layers) {
+			for (uint i = 0; i < _currentStack->controls.size(); ++i) {
+				const ControlRecord &control = _currentStack->controls[i];
+				if (control.parentIndex == -1 && control.object.id == id) {
+					if (control.object.flags & (1u << 11)) {
+						order.push_back(i);
+						if (control.kind == ControlKind::Group)
+							visibleControls(order, i);
+					}
+					break;
+				}
+			}
+		}
+		return;
+	}
+
+	for (uint i = parent + 1; i < _currentStack->controls.size(); ++i) {
+		const ControlRecord &control = _currentStack->controls[i];
+		if (control.parentIndex != parent || !(control.object.flags & (1u << 11)))
+			continue;
+		order.push_back(i);
+		if (control.kind == ControlKind::Group)
+			visibleControls(order, i);
+	}
+}
+
+bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector,
+                            uint &drawn, ScriptError &error) const {
+	frame.clear(frame.format.RGBToColor(0, 0, 0));
+	drawn = 0;
+	Common::Array<uint> order;
+	visibleControls(order, -1);
+	for (uint index : order) {
+		const ControlRecord &control = _currentStack->controls[index];
+		if (control.kind != ControlKind::Image || control.object.bounds.isEmpty())
+			continue;
+
+		Common::ScopedPtr<Common::SeekableReadStream> stream;
+		Image::JPEGDecoder jpeg;
+		Image::PNGDecoder png;
+		Image::ImageDecoder *decoder = nullptr;
+		if (!control.mediaPath.empty()) {
+			Common::FSNode image;
+			if (resourceNode(control.mediaPath, image))
+				stream.reset(image.createReadStream());
+			if (control.mediaPath.hasSuffixIgnoreCase(".jpg") || control.mediaPath.hasSuffixIgnoreCase(".jpeg"))
+				decoder = &jpeg;
+			else if (control.mediaPath.hasSuffixIgnoreCase(".png"))
+				decoder = &png;
+		} else if (control.imageSize) {
+			stream.reset(new Common::SeekableSubReadStream(&projector, control.imageOffset,
+			                                               control.imageOffset + control.imageSize));
+			const uint32 compression = control.object.flags & (3u << 17 | 1u << 22);
+			if (compression == 2u << 17)
+				decoder = &jpeg;
+			else if (compression == 3u << 17)
+				decoder = &png;
+		} else {
+			continue;
+		}
+		if (!stream || !decoder || !decoder->loadStream(*stream) || !decoder->getSurface()) {
+			error.message = Common::String::format("Could not decode image %s on card %s",
+			                                      control.object.name.c_str(), activeCard().c_str());
+			return false;
+		}
+
+		const Graphics::Surface &image = *decoder->getSurface();
+		if (image.format.aBits() != 0)
+			frame.transBlitFrom(image, Common::Rect(image.w, image.h), control.object.bounds, &decoder->getPalette());
+		else
+			frame.blitFrom(image, Common::Rect(image.w, image.h), control.object.bounds, &decoder->getPalette());
+		++drawn;
+	}
+	return true;
+}
+
+bool BootstrapHost::pointerMessage(int control, const Common::String &message, ScriptError &error) {
+	Common::Array<uint> path;
+	while (control >= 0) {
+		const ControlRecord &record = _currentStack->controls[control];
+		uint id;
+		if (!scriptId(record.object, id)) {
+			error = _eventError;
+			return false;
+		}
+		path.push_back(id);
+		control = record.parentIndex;
+	}
+	uint id;
+	if (!scriptId(_currentStack->cards[_currentCard].object, id)) {
+		error = _eventError;
+		return false;
+	}
+	path.push_back(id);
+	if (!scriptId(_currentStack->header.object, id)) {
+		error = _eventError;
+		return false;
+	}
+	path.push_back(id);
+	if (_runtime.send(path, message, {}, error) == MessageResult::Failed) {
+		if (!_eventError.message.empty())
+			error = _eventError;
+		return false;
+	}
+	return true;
+}
+
+bool BootstrapHost::readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder,
+                               Common::Point &hotspot) const {
+	Common::String value = _settings.getValOrDefault("cursor");
+	if (value.empty())
+		value = _settings.getValOrDefault("defaultCursor");
+	int id;
+	if (!parseCoordinate(value, id) || id < 0)
+		return false;
+
+	for (const ControlRecord &control : _currentStack->controls) {
+		if (control.object.id != (uint)id || control.kind != ControlKind::Image || !control.imageSize)
+			continue;
+
+		Common::SeekableSubReadStream source(&projector, control.imageOffset,
+		                                     control.imageOffset + control.imageSize);
+		hotspot = control.hotspot;
+		return decoder.loadStream(source) && decoder.getSurface();
+	}
+	return false;
+}
+
+bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &error) {
+	const Graphics::PixelFormat desired = Graphics::PixelFormat::createFormatRGBA32();
+	const Common::Rect &stackBounds = _currentStack->header.object.bounds;
+	initGraphics(stackBounds.width(), stackBounds.height(), &desired);
+	Graphics::ManagedSurface frame(stackBounds.width(), stackBounds.height(), _system.getScreenFormat());
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	_system.copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	CursorScope cursor;
+	Image::PNGDecoder cursorImage;
+	Common::Point hotspot;
+	if (readCursor(projector, cursorImage, hotspot))
+		cursor.select(*cursorImage.getSurface(), hotspot);
+	_system.updateScreen();
+
+	Common::EventManager *events = _system.getEventManager();
+	int hovered = -1;
+	while (!events->shouldQuit() && !events->shouldReturnToLauncher()) {
+		Common::Event event;
+		bool dirty = false;
+		while (events->pollEvent(event)) {
+			if (event.type == Common::EVENT_QUIT || event.type == Common::EVENT_RETURN_TO_LAUNCHER)
+				return true;
+			if (event.type != Common::EVENT_MOUSEMOVE && event.type != Common::EVENT_LBUTTONDOWN &&
+			    event.type != Common::EVENT_LBUTTONUP)
+				continue;
+
+			const StackData *beforeStack = _currentStack;
+			const uint beforeCard = _currentCard;
+			Common::Array<uint> order;
+			visibleControls(order, -1);
+			int target = -1;
+			for (uint i = order.size(); i > 0; --i) {
+				const ControlRecord &control = _currentStack->controls[order[i - 1]];
+				if (!control.object.script.empty() && !(control.object.flags & (1u << 12)) &&
+				    control.object.bounds.contains(event.mouse.x, event.mouse.y)) {
+					target = order[i - 1];
+					break;
+				}
+			}
+			if (event.type == Common::EVENT_MOUSEMOVE && hovered != target) {
+				if (hovered >= 0 && !pointerMessage(hovered, "mouseLeave", error))
+					return false;
+				if (target >= 0 && beforeStack == _currentStack && beforeCard == _currentCard &&
+				    !pointerMessage(target, "mouseEnter", error))
+					return false;
+				hovered = target;
+				dirty = true;
+			} else if (event.type != Common::EVENT_MOUSEMOVE) {
+				if (!pointerMessage(target, event.type == Common::EVENT_LBUTTONDOWN ? "mouseDown" : "mouseUp", error))
+					return false;
+				dirty = true;
+			}
+
+			if (beforeStack != _currentStack || beforeCard != _currentCard)
+				hovered = -1;
+		}
+		if (dirty && !_settings.getValOrDefault("lockScreen").equalsIgnoreCase("true")) {
+			if (!compose(frame, projector, drawn, error))
+				return false;
+			if (readCursor(projector, cursorImage, hotspot))
+				cursor.select(*cursorImage.getSurface(), hotspot);
+			_system.copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+			_system.updateScreen();
+		}
+		_system.delayMillis(10);
+	}
+	return true;
+}
+
 } // namespace
 
 MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Common::FSNode &projector,
-                           StackData &mainStack, Common::Array<StackData> &substacks,
+                           Common::SeekableReadStream &projectorData, StackData &mainStack,
+                           Common::Array<StackData> &substacks, bool verifyOnly,
                            Common::String &language, ScriptError &error) {
 	BootstrapHost host(system, root, projector, mainStack, substacks);
-	ScriptRuntime runtime(host);
-	if (!runtime.addScript(mainStack.header.object.script)) {
-		error.message = "Could not index startup handlers";
-		return MessageResult::Failed;
+	const MessageResult result = host.start(error);
+	language = host.language();
+	debug(1, "Alida: initial script state direction='%s', ambienceOff='%s'",
+	      host.direction().c_str(), host.ambience().c_str());
+	debug(1, "Alida: active startup card '%s'", host.activeCard().c_str());
+	if (result != MessageResult::Handled)
+		return result;
+
+	if (verifyOnly) {
+		const Common::Rect bounds = host.stackBounds();
+		Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
+		uint drawn;
+		if (!host.compose(frame, projectorData, drawn, error))
+			return MessageResult::Failed;
+		debug(1, "Alida: composed startup card with %u images", drawn);
+		Image::PNGDecoder cursor;
+		Common::Point hotspot;
+		if (!host.readCursor(projectorData, cursor, hotspot)) {
+			error.message = "Could not decode the initial MetaCard cursor";
+			return MessageResult::Failed;
+		}
+		debug(1, "Alida: decoded startup cursor at hotspot %d,%d", hotspot.x, hotspot.y);
+		return MessageResult::Handled;
 	}
 
-	const MessageResult result = runtime.send({0}, "preOpenStack", {}, error);
-	language = runtime.global("subTits");
-	debug(1, "Alida: initial script state direction='%s', ambienceOff='%s'",
-	      runtime.global("dirctn").c_str(), runtime.global("ambienceOff").c_str());
-	return result;
+	return host.play(projectorData, error) ? MessageResult::Handled : MessageResult::Failed;
 }
 
 } // namespace Alida

@@ -34,7 +34,8 @@ namespace Alida {
 
 // Sends the original preOpenStack message to the projector's root stack.
 MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Common::FSNode &projector,
-                           StackData &mainStack, Common::Array<StackData> &substacks,
+                           Common::SeekableReadStream &projectorData, StackData &mainStack,
+                           Common::Array<StackData> &substacks, bool verifyOnly,
                            Common::String &language, ScriptError &error);
 
 } // namespace Alida

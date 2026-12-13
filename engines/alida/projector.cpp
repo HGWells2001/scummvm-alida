@@ -398,7 +398,11 @@ bool readImage(Common::SeekableReadStream &file, ControlRecord &control) {
 		if (!skipSizedBlock(file) || ((flags & (1u << 23)) && !skip(file, 4)))
 			return false; // Mask, then optional bitmap size
 	}
-	return skip(file, (flags & (1u << 26)) ? 6 : 4) && skipNamedProperties(file);
+	if (!canRead(file, 4))
+		return false;
+	control.hotspot.x = file.readSint16BE();
+	control.hotspot.y = file.readSint16BE();
+	return (!(flags & (1u << 26)) || skip(file, 2)) && skipNamedProperties(file);
 }
 
 bool skipPointList(Common::SeekableReadStream &file) {

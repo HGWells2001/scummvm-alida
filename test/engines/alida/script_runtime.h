@@ -51,6 +51,17 @@ class AlidaScriptRuntimeTestSuite : public CxxTest::TestSuite {
 			return true;
 		}
 
+		Alida::ScriptRuntime *runtime = nullptr;
+
+		bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
+		                  Common::String &value) override {
+			if (!name.equalsIgnoreCase("testBytes") || !arguments.empty())
+				return false;
+			const char data[] = {'\xdc', '\x05', '\x00', '\x00'};
+			value = Common::String(data, sizeof(data));
+			return true;
+		}
+
 		bool getProperty(uint script, const Common::String &reference, Common::String &value) override {
 			if (reference.equalsIgnoreCase("text of button ID 7")) {
 				value = menu;
@@ -71,6 +82,15 @@ class AlidaScriptRuntimeTestSuite : public CxxTest::TestSuite {
 		}
 
 		bool runCommand(uint script, const Common::String &name, const Common::Array<Common::String> &arguments) override {
+			if (runtime && name.equalsIgnoreCase("go")) {
+				if (arguments.size() != 1 || arguments[0] != "card \"Scene\"")
+					return false;
+				uint id;
+				Alida::ScriptError error;
+				if (!runtime->addScript("on openCard\nglobal opened\nput \"yes\" into opened\nend openCard\n", &id))
+					return false;
+				return runtime->send({id, 0}, "openCard", {}, error) == Alida::MessageResult::Handled;
+			}
 			if (!name.equalsIgnoreCase("refresh"))
 				return false;
 			++calls;
@@ -184,6 +204,41 @@ public:
 		Alida::ScriptError error;
 		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
 		TS_ASSERT_EQUALS(host.menu, "First\n(Replacement\nThird");
+	}
+
+	void testCallsFunctionsAndDecodesBinaryWithoutLosingNulBytes() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"constant formatCode = \"H2H2H2H2\"\n"
+			"global frequency\n"
+			"local a,b,c,d\n"
+			"get binaryDecode(formatCode,testBytes(),a,b,c,d)\n"
+			"if it is 4 then put toDecimal(d & c & b & a) into frequency\n"
+			"end Launch\n"
+			"function toDecimal octets\n"
+			"return baseConvert(octets,16,10)\n"
+			"end toDecimal\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("frequency"), "1500");
+	}
+
+	void testNavigationCanRegisterAndSendCardHandlerWhileCallerRuns() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		host.runtime = &runtime;
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"go card \"Scene\"\n"
+			"global completion\n"
+			"put \"done\" into completion\n"
+			"end Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("completion"), "done");
+		TS_ASSERT_EQUALS(runtime.global("opened"), "yes");
 	}
 
 	void testReportsUnsupportedCommandAndSourceLine() {

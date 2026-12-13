@@ -117,18 +117,20 @@ public:
 
 		ScriptError error;
 		Common::String language;
-		const MessageResult startup = runBootstrap(*_system, root, exe, mainStack, substacks, language, error);
+		const bool verifyStartup = debugChannelSet(-1, kDebugVerifyStartup);
+		const MessageResult startup = runBootstrap(*_system, root, exe, *stream, mainStack,
+		                                            substacks, verifyStartup, language, error);
 		debug(1, "Alida: startup selected DVD language '%s'", language.c_str());
 		if (startup == MessageResult::Failed)
 			debug(1, "Alida: startup stopped in %s at line %u: %s", error.handler.c_str(), error.line, error.message.c_str());
 
-		if (debugChannelSet(-1, kDebugVerifyStartup))
-			return language.size() == 1 && Common::String("EFSI").contains(language[0]) ? Common::kNoError : Common::kReadingFailed;
+		if (verifyStartup)
+			return startup == MessageResult::Handled && language.size() == 1 && Common::String("EFSI").contains(language[0]) ? Common::kNoError : Common::kReadingFailed;
 
 		if (startup == MessageResult::Failed)
 			return Common::Error(Common::kUnsupportedGameidError,
 			                     Common::String::format("%s, line %u: %s", error.handler.c_str(), error.line, error.message.c_str()));
-		return Common::Error(Common::kUnsupportedGameidError, "Alida gameplay has not started yet");
+		return startup == MessageResult::Handled ? Common::kNoError : Common::kUnsupportedGameidError;
 	}
 };
 

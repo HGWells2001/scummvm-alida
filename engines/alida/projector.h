@@ -69,6 +69,7 @@ struct ControlRecord {
 	int64 offset = 0;
 	Common::String mediaPath;
 	Common::String menuText;
+	Common::Point hotspot;
 	int64 imageOffset = 0;
 	uint32 imageSize = 0;
 	uint16 playLoudness = 100;

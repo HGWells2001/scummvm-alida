@@ -1,6 +1,6 @@
 # Motore Alida per ScummVM
 
-Motore sperimentale per la versione DVD Windows di Alida. Il rilevatore usa la radice DVD con le cartelle `Alida Game` e `Alida V`. Il motore legge il proiettore MetaCard e i file multimediali originali. Il runtime degli script rimane in sviluppo e la build non avvia una partita giocabile.
+Motore sperimentale per la versione DVD Windows di Alida. Il rilevatore usa la radice DVD con le cartelle `Alida Game` e `Alida V`. Il motore legge il proiettore MetaCard e i file multimediali originali. La build apre il menu iniziale attraverso gli script originali. La giocabilità oltre il menu è ancora in sviluppo.
 
 ## Compilazione e prove su Windows
 
