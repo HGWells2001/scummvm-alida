@@ -409,7 +409,8 @@ bool skipPointList(Common::SeekableReadStream &file) {
 	return skip(file, 2) && canRead(file, 2) && skip(file, file.readUint16BE() * 4);
 }
 
-bool readGraphic(Common::SeekableReadStream &file, uint32 flags) {
+bool readGraphic(Common::SeekableReadStream &file, ControlRecord &control) {
+	const uint32 flags = control.object.flags;
 	if (!skip(file, 4))
 		return false; // Angle and line width
 
@@ -420,15 +421,27 @@ bool readGraphic(Common::SeekableReadStream &file, uint32 flags) {
 		if (!skip(file, 2))
 			return false;
 		break;
-	case 4: // Oval
-		if (!skip(file, 4))
+	case 4: { // Oval
+		if (!canRead(file, 4))
 			return false;
+		const uint16 start = file.readUint16BE();
+		const uint16 sweep = file.readUint16BE();
+		control.graphicEllipse = start == 0 && sweep == 360;
 		break;
-	case 2: // Polygon
-		if (!skipPointList(file))
+	}
+	case 2: { // Polygon
+		if (!skipPointList(file) || !skip(file, 2) || !canRead(file, 2))
 			return false;
-		// Fall through to the line or curve point list.
-		[[fallthrough]];
+		const uint16 count = file.readUint16BE();
+		if (!canRead(file, uint32(count) * 4))
+			return false;
+		control.graphicPolygon.resize(count);
+		for (Common::Point &point : control.graphicPolygon) {
+			point.x = file.readSint16BE();
+			point.y = file.readSint16BE();
+		}
+		break;
+	}
 	case 3: // Curve
 	case 6: // Line
 		if (!skipPointList(file))
@@ -466,7 +479,7 @@ bool readControl(Common::SeekableReadStream &file, ControlRecord &control) {
 	case ControlKind::Image:
 		return readImage(file, control);
 	case ControlKind::Graphic:
-		return readGraphic(file, flags);
+		return readGraphic(file, control);
 	case ControlKind::Player: {
 		Common::String callbacks;
 		return readLegacyString(file, control.mediaPath) &&
@@ -477,6 +490,34 @@ bool readControl(Common::SeekableReadStream &file, ControlRecord &control) {
 }
 
 } // namespace
+
+bool ControlRecord::contains(const Common::Point &point) const {
+	const Common::Rect &bounds = object.bounds;
+	if (!bounds.contains(point))
+		return false;
+	if (graphicEllipse) {
+		const double x = (2.0 * point.x - bounds.left - bounds.right) / bounds.width();
+		const double y = (2.0 * point.y - bounds.top - bounds.bottom) / bounds.height();
+		return x * x + y * y <= 1.0;
+	}
+	if (graphicPolygon.size() < 3)
+		return true;
+
+	bool inside = false;
+	Common::Point previous = graphicPolygon.back();
+	for (const Common::Point &vertex : graphicPolygon) {
+		const int dx = vertex.x - previous.x;
+		const int dy = vertex.y - previous.y;
+		const int64 cross = int64(dx) * (point.y - previous.y) - int64(dy) * (point.x - previous.x);
+		if (!cross && int64(point.x - previous.x) * (point.x - vertex.x) +
+		              int64(point.y - previous.y) * (point.y - vertex.y) <= 0)
+			return true;
+		if ((previous.y > point.y) != (vertex.y > point.y) && (cross > 0) == (dy > 0))
+			inside = !inside;
+		previous = vertex;
+	}
+	return inside;
+}
 
 bool readProjector(Common::SeekableReadStream &file, StackHeader &header) {
 	const int64 overlay = findOverlay(file);

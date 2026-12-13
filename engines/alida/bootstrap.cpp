@@ -1107,7 +1107,9 @@ bool BootstrapHost::callFunction(uint script, const Common::String &name,
 		int point[2];
 		if (!object || !parseCoordinates(arguments[1], point, ARRAYSIZE(point)))
 			return false;
-		value = object->bounds.contains(point[0], point[1]) ? "true" : "false";
+		const ControlRecord *control = scriptControl(script);
+		const Common::Point position(point[0], point[1]);
+		value = (control ? control->contains(position) : object->bounds.contains(position)) ? "true" : "false";
 		return true;
 	}
 	if (name.equalsIgnoreCase("flushEvents") && arguments.size() == 1 &&
@@ -1461,7 +1463,7 @@ int BootstrapHost::hitControl(const Common::Point &position, const Common::Array
 	for (uint i = order.size(); i > 0; --i) {
 		const ControlRecord &control = _currentStack->controls[order[i - 1]];
 		if (!control.object.script.empty() && !(control.object.flags & (1u << 12)) &&
-		    control.object.bounds.contains(position.x, position.y))
+		    control.contains(position))
 			return order[i - 1];
 	}
 	return -1;
@@ -2001,6 +2003,24 @@ bool BootstrapHost::verifyJackAndLift(Graphics::ManagedSurface &frame, Common::S
 	    !compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: rode Jack's original lift to the Mangroves and composed %u image or video layers", drawn);
+
+	if (!followHotspots({"forward"}, "mangrovesJackDoorFirst", error) ||
+	    !clickControl("handle", "mouseUp", error) ||
+	    !followHotspots({"forward", "forward"}, "mangrovesWalkFirst", error) ||
+	    !followHotspots({"right", "forward", "forward"}, "mangrovesHut4", error))
+		return false;
+	if (!followHotspots({"left", "doorHandle", "left", "toSunTable"}, "hut4SunTableClosed", error) ||
+	    !followHotspots({"frontButton"}, "hut4SunTableOpen", error) ||
+	    !clickControl("planet 3", "mouseUp", error) ||
+	    !clickControl("sun switch", "mouseDown", error))
+		return false;
+	if (_runtime.global("jackImagerSys1") != "3" || _runtime.global("NEHut") != "1") {
+		error.message = "Hut 4 did not set the northeast planet and lamp";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: set the original northeast hut table and composed %u image or video layers", drawn);
 	return true;
 }
 

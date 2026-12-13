@@ -63,6 +63,8 @@ enum class ControlKind : byte {
 };
 
 struct ControlRecord {
+	bool contains(const Common::Point &point) const;
+
 	ObjectHeader object;
 	ControlKind kind = ControlKind::Group;
 	int parentIndex = -1;
@@ -71,6 +73,8 @@ struct ControlRecord {
 	Common::String menuText;
 	Common::String fieldText;
 	Common::Point hotspot;
+	Common::Array<Common::Point> graphicPolygon;
+	bool graphicEllipse = false;
 	int64 imageOffset = 0;
 	uint32 imageSize = 0;
 	uint16 playLoudness = 100;

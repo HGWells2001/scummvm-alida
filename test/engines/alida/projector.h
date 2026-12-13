@@ -133,6 +133,41 @@ public:
 		}
 	}
 
+	void testReadsPolygonAndOvalHitRegions() {
+		byte data[90] = {};
+		data[0] = 18; // Polygon
+		WRITE_BE_UINT32(data + 1, 200);
+		WRITE_BE_UINT32(data + 7, 2);
+		WRITE_BE_UINT16(data + 21, 100);
+		WRITE_BE_UINT16(data + 23, 100);
+		const uint pointCountOffset = 35;
+		WRITE_BE_UINT16(data + pointCountOffset, 4);
+		const uint vertices[] = {10, 10, 90, 10, 10, 90, 10, 10};
+		for (uint i = 0; i < ARRAYSIZE(vertices); ++i)
+			WRITE_BE_UINT16(data + pointCountOffset + 2 + i * 2, vertices[i]);
+
+		const uint oval = 53;
+		data[oval] = 18;
+		WRITE_BE_UINT32(data + oval + 1, 201);
+		WRITE_BE_UINT32(data + oval + 7, 4);
+		WRITE_BE_UINT16(data + oval + 21, 100);
+		WRITE_BE_UINT16(data + oval + 23, 80);
+		WRITE_BE_UINT16(data + oval + 31, 360);
+
+		Common::MemoryReadStream stream(data, sizeof(data));
+		Common::Array<Alida::ControlRecord> controls;
+		TS_ASSERT(Alida::readControls(stream, 0, controls));
+		TS_ASSERT_EQUALS(controls.size(), 2U);
+		if (controls.size() == 2) {
+			TS_ASSERT_EQUALS(controls[0].graphicPolygon.size(), 4U);
+			TS_ASSERT(controls[0].contains(Common::Point(30, 30)));
+			TS_ASSERT(controls[0].contains(Common::Point(60, 40))); // Diagonal edge
+			TS_ASSERT(!controls[0].contains(Common::Point(65, 50)));
+			TS_ASSERT(controls[1].contains(Common::Point(50, 40)));
+			TS_ASSERT(!controls[1].contains(Common::Point(5, 5)));
+		}
+	}
+
 	void testReadsSubstackBetweenControlSections() {
 		byte data[96] = {};
 		data[0] = 3; // Substack

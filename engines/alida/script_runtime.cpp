@@ -857,17 +857,22 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::repeat(uint first, ui
 	if (first + 1 < end && block.active) {
 		const uint to = findToken(_tokens, first + 4, end, "to");
 		const uint step = findToken(_tokens, to + 1, end, "step");
+		const bool descending = to < end && to > first + 4 && isToken(_tokens[to - 1], "down");
+		const uint startEnd = descending ? to - 1 : to;
 		Common::String a, b, delta;
-		block.increment = 1;
+		block.increment = descending ? -1 : 1;
 		if (first + 5 >= end || !isToken(_tokens[first + 1], "with") ||
 		    _tokens[first + 2].kind != TokenKind::Word || !isToken(_tokens[first + 3], "=") ||
-		    to >= end || !evaluate(first + 4, to, a) || !asNumber(a, block.counter) ||
+		    to >= end || !evaluate(first + 4, startEnd, a) || !asNumber(a, block.counter) ||
 		    !evaluate(to + 1, step, b) || !asNumber(b, block.limit) ||
 		    (step != end && (!evaluate(step + 1, end, delta) || !asNumber(delta, block.increment))) ||
 		    block.increment == 0) {
 			fail("Unsupported repeat range", _tokens[first].offset);
 			return Flow::Error;
 		}
+		// MetaCard scripts in Alida use positive step magnitudes with "down to".
+		if (descending && block.increment > 0)
+			block.increment = -block.increment;
 		block.variable = _tokens[first + 2].value;
 		block.active = block.increment > 0 ? block.counter <= block.limit : block.counter >= block.limit;
 		if (block.active && !assign(block.variable, Common::String::format("%.15g", block.counter))) {

@@ -426,6 +426,26 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("path"), "D:/game");
 	}
 
+	void testRepeatsDownToWithAnExplicitOrDefaultStep() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		const char script[] =
+			"on startup\n"
+			"global result\n"
+			"put empty into result\n"
+			"repeat with n = 8 down to 0 step 2\n"
+			"put n after result\n"
+			"end repeat\n"
+			"repeat with n = 3 down to 1\n"
+			"put n after result\n"
+			"end repeat\n"
+			"end startup\n";
+		TS_ASSERT(runtime.addScript(script));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "startup", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("result"), "86420321");
+	}
+
 	void testReportsUnsupportedCommandAndSourceLine() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);
