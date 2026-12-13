@@ -31,13 +31,15 @@ class AlidaScriptRuntimeTestSuite : public CxxTest::TestSuite {
 
 		Common::String menu = "First\nSecond\nThird";
 		bool fileOpen = false;
+		bool writeRequested = false;
 
 		bool pathExists(const Common::String &path, bool directory, bool &exists) override {
 			exists = !directory && path == "/dvd/language.txt";
 			return true;
 		}
 
-		bool openFile(const Common::String &path, bool open) override {
+		bool openFile(const Common::String &path, bool open, bool write) override {
+			writeRequested = writeRequested || write;
 			if (path != "/dvd/language.txt" || fileOpen == open)
 				return false;
 			fileOpen = open;
@@ -236,6 +238,20 @@ public:
 		TS_ASSERT_EQUALS(host.written, "example\n");
 		TS_ASSERT_EQUALS(runtime.global("result"), "example");
 		TS_ASSERT_EQUALS(runtime.global("delimiter"), ",");
+	}
+
+	void testFileWriteModeUsesTheHostRatherThanAPathExpression() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"open file \"/dvd/language.txt\" for write\n"
+			"close file \"/dvd/language.txt\"\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT(host.writeRequested);
+		TS_ASSERT(!host.fileOpen);
 	}
 
 	void testIfBranchesAndShortCircuit() {

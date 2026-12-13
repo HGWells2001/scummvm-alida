@@ -355,4 +355,28 @@ if ($turret -notmatch "Alida: player 'tempMovie' finished 'turretTVsphereGate an
     $turret -notmatch 'Alida: solved all three original turret marbles and composed the unlocked sphere gate with [1-9]\d* image or video layers') {
     throw "The original turret marbles or the sphere gate failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, ten save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory, the guitar regions, the turret and Arin's vault passed. Logs in $($run.FullName)."
+$pots = Invoke-ScummVM 'verify-planet-pots' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=10', $target
+) -TimeoutSeconds 820
+if ($pots -notmatch "Alida: launcher restored card 'planetCentre' with selectors '11113'" -or
+    $pots -notmatch 'Alida: set the original NE Planet potentiometer to 01' -or
+    $pots -notmatch 'Alida: set the original NW Planet potentiometer to 16' -or
+    $pots -notmatch 'Alida: set the original SW Planet potentiometer to 17' -or
+    $pots -notmatch 'Alida: set the original SE Planet potentiometer to 07' -or
+    $pots -notmatch 'Alida: set all four original Planet potentiometers and composed [1-9]\d* image or video layers' -or
+    $pots -notmatch "Alida: saved and restored 'planetCentre' with the original scripts") {
+    throw "The four original Planet potentiometers or their save failed. See $($run.FullName)."
+}
+$slots = Invoke-ScummVM 'verify-pot-settings-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*11\s+Alida verification 11') {
+    throw "The completed Planet potentiometer save is missing from the launcher. See $($run.FullName)."
+}
+$prison = Invoke-ScummVM 'verify-prison-ending' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyprisonending', '--save-slot=6', $target
+) -TimeoutSeconds 200
+if ($prison -notmatch 'Alida: solved the original Study prison dials' -or
+    $prison -notmatch "Alida: player 'tempMovie' finished 'knockout ani\.mov' after 268 frames" -or
+    $prison -notmatch 'Alida: reached the original prison ending and composed the credits with [1-9]\d* image or video layers') {
+    throw "The Study prison device or its alternate ending failed. See $($run.FullName)."
+}
+Write-Output "The original DVD route through the four Planet potentiometers, eleven saves and the alternate prison ending passed. Logs in $($run.FullName)."

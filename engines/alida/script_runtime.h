@@ -46,7 +46,7 @@ public:
 	virtual bool getProperty(uint script, const Common::String &reference, Common::String &value) = 0;
 	virtual bool setProperty(uint script, const Common::String &reference, const Common::String &value) = 0;
 	virtual bool pathExists(const Common::String &path, bool directory, bool &exists) { return false; }
-	virtual bool openFile(const Common::String &path, bool open) { return false; }
+	virtual bool openFile(const Common::String &path, bool open, bool write) { return false; }
 	virtual bool readFile(const Common::String &path, uint length, Common::String &value) { return false; }
 	virtual bool readFileLines(const Common::String &path, uint count, Common::String &value) { return false; }
 	virtual bool writeFile(const Common::String &path, const Common::String &value) { return false; }

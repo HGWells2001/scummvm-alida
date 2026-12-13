@@ -57,6 +57,7 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyMoon, "verifymoon", "Check the Moon tone puzzle and its original transport"},
 	{kDebugVerifyConal, "verifyconal", "Check the Conal thumb controls and the code for Arin's vault"},
 	{kDebugVerifyTurret, "verifyturret", "Check the original turret marbles and the sphere gate"},
+	{kDebugVerifyPrisonEnding, "verifyprisonending", "Check the Study prison device and the alternate ending"},
 	DEBUG_CHANNEL_END
 };
 

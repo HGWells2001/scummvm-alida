@@ -1303,8 +1303,10 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 
 	if ((isToken(command, "open") || isToken(command, "close")) &&
 	    first + 2 < end && isToken(_tokens[first + 1], "file")) {
+		const bool open = isToken(command, "open");
+		const bool write = open && end >= first + 5 && isToken(_tokens[end - 2], "for") && isToken(_tokens[end - 1], "write");
 		Common::String path;
-		if (evaluate(first + 2, end, path) && _runtime._host.openFile(path, isToken(command, "open")))
+		if (evaluate(first + 2, write ? end - 2 : end, path) && _runtime._host.openFile(path, open, write))
 			return Flow::Continue;
 		fail("Could not change MetaCard file state", command.offset);
 		return Flow::Error;

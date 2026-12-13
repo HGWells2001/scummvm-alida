@@ -224,7 +224,7 @@ public:
 	bool getProperty(uint script, const Common::String &ref, Common::String &value) override;
 	bool setProperty(uint script, const Common::String &ref, const Common::String &value) override;
 	bool pathExists(const Common::String &path, bool directory, bool &exists) override;
-	bool openFile(const Common::String &path, bool open) override;
+	bool openFile(const Common::String &path, bool open, bool write) override;
 	bool readFile(const Common::String &path, uint length, Common::String &value) override;
 	bool readFileLines(const Common::String &path, uint count, Common::String &value) override;
 	bool writeFile(const Common::String &path, const Common::String &value) override;
@@ -249,16 +249,22 @@ public:
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool rideLightTransport(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPotAccess(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPlanetPots(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyConservatoryModel(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifySwitchSetting(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyFretPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPeghead(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool exitPlanetPot(const Common::String &region, ScriptError &error);
+	bool enterPlanetPot(const Common::String &region, ScriptError &error);
+	bool activatePlanetPot(ScriptError &error);
 	bool enterPegheadController(const char *destination, ScriptError &error);
 	bool leavePegheadController(const char *destination, ScriptError &error);
 	bool verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool approachStrummer(ScriptError &error);
+	bool verifyStudyPrison(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPrisonEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -329,6 +335,7 @@ private:
 	bool resolveProperty(uint script, const Common::String &ref, Common::String &property, ObjectHeader *&object,
 	                     ControlRecord *&control);
 	bool resourceNode(const Common::String &path, Common::FSNode &node) const;
+	bool isLanguageFile(const Common::String &path) const;
 
 	OSystem &_system;
 	const Common::FSNode &_root;
@@ -338,6 +345,8 @@ private:
 	Common::StringMap _settings;
 	Common::StringMap _registry;
 	Common::String _openPath;
+	byte _languageByte = 0;
+	bool _writingLanguage = false;
 	Common::ScopedPtr<Common::SeekableReadStream> _file;
 	uint16 _playLoudness = 100;
 	ScriptRuntime _runtime;
@@ -1007,7 +1016,20 @@ bool BootstrapHost::resourceNode(const Common::String &path, Common::FSNode &nod
 	return true;
 }
 
+static bool isDvdLanguage(const Common::String &value) {
+	return value == "E" || value == "F" || value == "S" || value == "I";
+}
+
+bool BootstrapHost::isLanguageFile(const Common::String &path) const {
+	return path.equalsIgnoreCase(_projector.getParent().getChild("language.txt").getPath().toString('/'));
+}
+
 bool BootstrapHost::pathExists(const Common::String &path, bool directory, bool &exists) {
+	if (!directory && isLanguageFile(path) && isDvdLanguage(ConfMan.get("alida_subtitles"))) {
+		exists = true;
+		return true;
+	}
+
 	Common::FSNode node;
 	exists = resourceNode(path, node) && node.exists() && (directory == node.isDirectory());
 	return true;
@@ -1067,6 +1089,11 @@ bool BootstrapHost::askFile(const Common::String &prompt, Common::String &path) 
 }
 
 bool BootstrapHost::writeFile(const Common::String &path, const Common::String &value) {
+	if (_writingLanguage && _openPath.equalsIgnoreCase(path) && isDvdLanguage(value)) {
+		ConfMan.set("alida_subtitles", value);
+		ConfMan.flushToDisk();
+		return true;
+	}
 	return _saveOutput && _saveFileOpen && path == kSaveScriptPath &&
 	       _saveOutput->write(value.c_str(), value.size()) == value.size();
 }
@@ -1097,7 +1124,7 @@ bool BootstrapHost::readFileLines(const Common::String &path, uint count, Common
 	return true;
 }
 
-bool BootstrapHost::openFile(const Common::String &path, bool open) {
+bool BootstrapHost::openFile(const Common::String &path, bool open, bool write) {
 	if ((_saveInput || _saveOutput) && path == kSaveScriptPath) {
 		if (_saveFileOpen == open)
 			return false;
@@ -1105,13 +1132,31 @@ bool BootstrapHost::openFile(const Common::String &path, bool open) {
 		return true;
 	}
 	if (!open) {
-		if (!_file || !_openPath.equalsIgnoreCase(path))
+		if (_openPath.empty() || !_openPath.equalsIgnoreCase(path))
 			return false;
 		_file.reset();
 		_openPath.clear();
+		_writingLanguage = false;
 		return true;
 	}
-	if (_file)
+	if (!_openPath.empty())
+		return false;
+
+	if (isLanguageFile(path)) {
+		if (write) {
+			_openPath = path;
+			_writingLanguage = true;
+			return true;
+		}
+		const Common::String preference = ConfMan.get("alida_subtitles");
+		if (isDvdLanguage(preference)) {
+			_languageByte = preference.firstChar();
+			_file.reset(new Common::MemoryReadStream(&_languageByte, 1));
+			_openPath = path;
+			return true;
+		}
+	}
+	if (write)
 		return false;
 
 	Common::FSNode node;
@@ -2375,6 +2420,71 @@ bool BootstrapHost::approachStrummer(ScriptError &error) {
 	return true;
 }
 
+bool BootstrapHost::verifyStudyPrison(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward", "forward", "forward"}, "studyTflyerTPikeLast", error) ||
+	    !followHotspots(Common::Array<Common::String>(5, "forward"), "conservSouthWalk", error) ||
+	    !followHotspots({"right", "forward", "forward", "forward", "forward"}, "conservNorthWalk", error) ||
+	    !followHotspots({"right", "forward"}, "TPikeFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(6, "forward"), "studyPrisAccess", error) ||
+	    !followHotspots({"right"}, "studyPrisAccess", error))
+		return false;
+
+	struct Dial {
+		const char *button;
+		const char *state;
+		uint target;
+	};
+	const Dial dials[] = {{"ADialButt", "Apos", 21}, {"BDialButt", "Bpos", 22}};
+	for (const Dial &dial : dials) {
+		int position;
+		if (!parseCoordinate(_runtime.global(dial.state), position) || position < 1 || position > 24) {
+			error.message = Common::String::format("The prison dial %s has an invalid position", dial.button);
+			return false;
+		}
+		uint presses = (dial.target + 24 - position) % 24;
+		while (presses--) {
+			if (!clickControl(dial.button, "mouseDown", error))
+				return false;
+		}
+		if (_runtime.global(dial.state) != Common::String::format("%u", dial.target)) {
+			error.message = Common::String::format("The prison dial %s did not reach %u", dial.button, dial.target);
+			return false;
+		}
+	}
+	if (!clickControl("jailDeviceButt", "mouseDown", error))
+		return false;
+	if (_runtime.global("Leval") != "10") {
+		error.message = "The Study prison device did not open the door";
+		return false;
+	}
+	debug(1, "Alida: solved the original Study prison dials");
+
+	if (!followHotspots({"forward"}, "playPrisSeat", error))
+		return false;
+	return verifyPrisonEnding(frame, projector, error);
+}
+
+bool BootstrapHost::verifyPrisonEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!followHotspots({"rct", "right", "right", "forward", "forward", "door"}, "playPrisDoor", error) ||
+	    !clickControl("doorKnob", "mouseDown", error))
+		return false;
+	if (_runtime.global("beenToDoor") != "1") {
+		error.message = "The original prison door visit did not enable the ending";
+		return false;
+	}
+	if (!followHotspots({"left", "right", "right", "forward", "forward", "down", "seat", "rct"},
+	                    "CreditsCard", error))
+		return false;
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: reached the original prison ending and composed the credits with %u image or video layers", drawn);
+
+	return clickControl("ok", "mouseDown", error) && activeCard() == "StartCard";
+}
+
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (!followHotspots({"forward", "forward", "forward"}, "planetCentre", error) ||
 	    !followHotspots({"left", "left", "forward", "forward", "toLiteSwitch"}, "planetSwitch interactE", error))
@@ -2404,6 +2514,35 @@ bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common
 	return true;
 }
 
+bool BootstrapHost::enterPlanetPot(const Common::String &region, ScriptError &error) {
+	return followHotspots(Common::Array<Common::String>(5, "forward"), ("planetPotLift interact" + region).c_str(), error) &&
+	       followHotspots({"potLift forward", "potLift forward"}, ("planetPotLift internal" + region).c_str(), error) &&
+	       followHotspots({"potLiftDoor", "up button"}, "potLiftInternalFloor", error);
+}
+
+bool BootstrapHost::activatePlanetPot(ScriptError &error) {
+	if (!clickControl("up button", "mouseDown", error) ||
+	    !followHotspots({"forward & door", "forward & door"}, "potGlobeSwitch interact", error) ||
+	    !clickControl("open switch door", "mouseDown", error) ||
+	    !clickControl("switch button", "mouseUp", error))
+		return false;
+	if (_runtime.global("potSystem") != "W") {
+		error.message = "The original upper light did not power the Planet potentiometer";
+		return false;
+	}
+	return followHotspots({"right", "right", "forward", "potLiftDoor"}, "potLiftInternalGlobe", error) &&
+	       clickControl("down button", "mouseDown", error) &&
+	       followHotspots({"forward & door", "forward & door"}, "potSunTableW", error) &&
+	       clickControl("sunTableFrontButton", "mouseUp", error);
+}
+
+bool BootstrapHost::exitPlanetPot(const Common::String &region, ScriptError &error) {
+	return followHotspots({"left", "left", "forward", "potLiftDoor"}, "potLiftInternalFloor", error) &&
+	       clickControl("down button", "mouseDown", error) &&
+	       followHotspots({"forward & door", "forward & door"}, ("planetPotLift interact" + region).c_str(), error) &&
+	       followHotspots(Common::Array<Common::String>(5, "forward"), "planetCentre", error);
+}
+
 bool BootstrapHost::verifyPotAccess(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -2420,6 +2559,60 @@ bool BootstrapHost::verifyPotAccess(Graphics::ManagedSurface &frame, Common::See
 	    !followHotspots({"step back right", "left", "forward", "forward"}, "planetCentre", error))
 		return false;
 	return verifySaveRoundtrip(10, "planetCentre", error);
+}
+
+bool BootstrapHost::verifyPlanetPots(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	const struct {
+		const char *region;
+		int facing;
+		const char *control;
+		const char *alternate;
+		const char *state;
+		const char *setting;
+	} pots[] = {
+		{"NE", 21, "planet 1", "planet 18", "potSys1P", "01"},
+		{"NW", 27, "planet 16", "planet 14", "potSys2P", "16"},
+		{"SW", 25, "planet 17", "planet 10", "potSys3P", "17"},
+		{"SE", 23, "planet 7", "planet 6", "potSys4P", "07"}
+	};
+	for (const auto &pot : pots) {
+		int facing;
+		if (!parseCoordinate(_runtime.global("spun"), facing) || facing < 20 || facing > 27) {
+			error.message = "The Planet center has an invalid viewing angle";
+			return false;
+		}
+		const int turns = (pot.facing - facing + 8) % 8;
+		for (int turn = 0; turn < turns; ++turn) {
+			if (!clickControl("right", "mouseUp", error))
+				return false;
+		}
+		if (!enterPlanetPot(pot.region, error) || !activatePlanetPot(error))
+			return false;
+		// The second table starts with the winning planet selected but stationary.
+		if (_runtime.global(pot.state) == pot.setting &&
+		    !clickControl(pot.alternate, "mouseUp", error))
+			return false;
+		if (!clickControl(pot.control, "mouseUp", error))
+			return false;
+		if (_runtime.global(pot.state) != pot.setting || _runtime.global("potSystem") != "P") {
+			error.message = Common::String::format("The original %s potentiometer did not take planet %s", pot.region, pot.setting);
+			return false;
+		}
+		debug(1, "Alida: set the original %s Planet potentiometer to %s", pot.region, pot.setting);
+		if (!exitPlanetPot(pot.region, error))
+			return false;
+	}
+	uint drawn;
+	if (_runtime.global("potCommenced") != "1111") {
+		error.message = "The four original Planet potentiometers are not all active";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: set all four original Planet potentiometers and composed %u image or video layers", drawn);
+	return verifySaveRoundtrip(11, "planetCentre", error);
 }
 
 bool BootstrapHost::enterFlyerCode(const char *state, const char *solution, ScriptError &error) {
@@ -2792,6 +2985,13 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 			const uint beforeCard = _currentCard;
 			_pointerPosition = event.mouse;
 			const int target = hitControl(_pointerPosition);
+			if (event.type == Common::EVENT_LBUTTONDOWN && target >= 0 && activeCard() == "StartCard" &&
+			    _currentStack->controls[target].object.name.equalsIgnoreCase("OpenGame")) {
+				g_engine->loadGameDialog();
+				hovered = -1;
+				dirty = true;
+				continue;
+			}
 			if (event.type == Common::EVENT_MOUSEMOVE && hovered != target) {
 				if (hovered >= 0 && !pointerMessage(hovered, "mouseLeave", error))
 					return false;
@@ -2846,7 +3046,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			const bool verifyMoon = debugChannelSet(-1, kDebugVerifyMoon);
 			const bool verifyConal = debugChannelSet(-1, kDebugVerifyConal);
 			const bool verifyTurret = debugChannelSet(-1, kDebugVerifyTurret);
-			if (!verifyMoon && !verifyConal && !verifyTurret && !debugChannelSet(-1, kDebugVerifyRoute))
+			const bool verifyPrison = debugChannelSet(-1, kDebugVerifyPrisonEnding);
+			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
@@ -2862,12 +3063,16 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				passed = host.verifyTurretMarbles(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifyConal)
 				passed = host.verifyArinVault(frame, projectorData, error) && host.approachStrummer(error);
+			else if (host.activeCard() == "studyTflyer" && verifyPrison)
+				passed = host.verifyStudyPrison(frame, projectorData, error);
 			else if (host.activeCard() == "studyTflyer" && verifyMoon)
 				passed = host.verifyConservatoryModel(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifyMoon)
 				passed = host.verifyMoonPuzzle(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth")
 				passed = host.verifyLightPuzzle(frame, projectorData, error);
+			else if (host.activeCard() == "planetCentre" && verifyMoon)
+				passed = host.verifyPlanetPots(frame, projectorData, error);
 			else if (host.activeCard() == "planetCentre")
 				passed = host.verifyPlanetFlyer(frame, projectorData, error);
 			else if (host.activeCard() == "jackWalkFirst" && ConfMan.getInt("save_slot") == 5)

@@ -117,3 +117,7 @@ Gli script dei tavoli planetari usano `exit switch` per uscire dalla selezione d
 Al gazebo i controlli 3432, 3439 e 3440 leggono la direzione dei trascinamenti con `abs` e una soglia di tre pixel. Le tre sequenze originali portano `turretPuzz` a `000` e impostano `sphereGate=1`. Il filmato del portello produce 238 fotogrammi. Il controllo 3142 del corridoio del caveau centrale attiva `MVaultDoor` senza cambiare lo stato di serratura `vaultStatus`. Il sollevatore originale riproduce 542 fotogrammi fino al plettro.
 
 Nel piano dei potenziometri il comando di discesa in `0x2e6f08` attende 130 unità sul player d’ambiente mentre avvia `potLiftMechanics.mov`. Quando il player d’ambiente è fermo e sotto soglia, il motore usa il tempo dell’effetto meccanico già in riproduzione. La prova del Pianeta ha percorso una discesa completa dopo avere riprodotto il blocco con il solo effetto udibile.
+
+Gli ascensori del Pianeta portano ai quattro tavoli NE, NW, SW e SE. Le selezioni finali `01,16,17,07` sono accettate dagli script del DVD e l’handler originale le conserva nello slot. Nello Studio i quadranti `Apos=21` e `Bpos=22` aprono la cella. Entrando si attiva il finale alternativo `playPrisSeat`.
+
+Il menu iniziale usa un file virtuale per `language.txt` quando viene scritta o riletta una preferenza salvata. ScummVM conserva la scelta per il target e, in assenza della preferenza, legge il valore disponibile nel DVD. Il comando iniziale `OpenGame` apre il selettore nativo degli slot.
