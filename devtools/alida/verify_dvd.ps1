@@ -325,11 +325,34 @@ if ($slots -notmatch '(?m)^\s*9\s+Alida verification 9') {
 }
 $conal = Invoke-ScummVM 'verify-conal' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyconal', '--save-slot=1', $target
-) -TimeoutSeconds 120
+) -TimeoutSeconds 170
 if ($conal -notmatch "Alida: launcher restored card 'wharfSouth' with selectors '11113'" -or
     $conal -notmatch "Alida: player 'tempMovie' finished 'conalLadder ani\.mov' after 237 frames" -or
     $conal -notmatch 'Alida: solved the original Conal thumb controls using the original mouse drags' -or
-    $conal -notmatch "Alida: armed Arin's original vault independently of the central vault and composed [1-9]\d* image or video layers") {
+    $conal -notmatch "Alida: armed Arin's original vault independently of the central vault and composed [1-9]\d* image or video layers" -or
+    $conal -notmatch "Alida: player 'tempMovie' finished 'MV jacklift up F\.mov' after 542 frames" -or
+    $conal -notmatch "Alida: reached the original strummer with Arin's vault ready") {
     throw "The Conal thumb controls, ladder or Arin's vault failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, nine save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory, the guitar Switch and Peghead, and Arin's vault passed. Logs in $($run.FullName)."
+$access = Invoke-ScummVM 'verify-pot-access' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=9', $target
+) -TimeoutSeconds 260
+if ($access -notmatch "Alida: launcher restored card 'GibsMill-trunner' with selectors '11113'" -or
+    $access -notmatch "Alida: player 'tempMovie' finished 'TRunnerHD-\)FCspin&trip F\.mov' after 946 frames" -or
+    $access -notmatch "Alida: player 'tempMovie' finished 'TRunnerFC-\)PLspin&trip F\.mov' after 750 frames" -or
+    $access -notmatch 'Alida: activated both Planet switches' -or
+    $access -notmatch "Alida: saved and restored 'planetCentre' with the original scripts") {
+    throw "The continuous route from the Peghead to the powered Planet or its save failed. See $($run.FullName)."
+}
+$slots = Invoke-ScummVM 'verify-pot-access-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*10\s+Alida verification 10') {
+    throw "The powered Planet save is missing from the launcher. See $($run.FullName)."
+}
+$turret = Invoke-ScummVM 'verify-turret' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyturret', '--save-slot=1', $target
+) -TimeoutSeconds 160
+if ($turret -notmatch "Alida: player 'tempMovie' finished 'turretTVsphereGate ani\.mov' after 238 frames" -or
+    $turret -notmatch 'Alida: solved all three original turret marbles and composed the unlocked sphere gate with [1-9]\d* image or video layers') {
+    throw "The original turret marbles or the sphere gate failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, ten save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory, the guitar regions, the turret and Arin's vault passed. Logs in $($run.FullName)."

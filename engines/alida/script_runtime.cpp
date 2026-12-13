@@ -683,6 +683,13 @@ bool ScriptRuntime::Invocation::function(uint first, uint end, Common::String &v
 		values.push_back(evaluated);
 	}
 
+	if (name.equalsIgnoreCase("abs") && values.size() == 1) {
+		double number;
+		if (!asNumber(values[0], number))
+			return false;
+		value = Common::String::format("%.15g", number == 0 ? 0.0 : ABS(number));
+		return true;
+	}
 	if (name.equalsIgnoreCase("baseConvert"))
 		return convertBase(values, value);
 	const MessageResult nested = _runtime.dispatch(_path, _pathIndex, name, values, _error, _depth + 1, &value);

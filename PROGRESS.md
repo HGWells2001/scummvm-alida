@@ -42,8 +42,10 @@ La prova della paletta aziona il comando ovest prima di commutare l’alimentazi
 
 Una prova separata dal molo accende la luce UV al Conal. Gli script originali ricevono i trascinamenti orizzontali e verticali e aprono la scala con il filmato di 237 fotogrammi. La prova sale al caveau di Arin e verifica il codice a otto pressioni mentre il caveau centrale è chiuso. L’ultima regressione completa ha verificato il percorso fino al modello del Conservatorio. Le tappe successive sono state eseguite dai salvataggi indicati.
 
+La prova del Conal scende di nuovo al molo, apre il corridoio del caveau centrale con l’interruttore originale e raggiunge il plettro dopo 542 fotogrammi di salita. Una prova separata usa la leva del ponte, raggiunge il gazebo e sblocca il portello della sfera con le tre biglie originali. Dal nono slot la partita principale torna a FChamber, risolve il dispositivo luminoso e accende le due camere sul Pianeta. L’accesso agli ascensori si conserva nel decimo slot insieme alle regolazioni precedenti.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-Ripartire dal nono slot a `GibsMill-trunner` con `ball=v`, `NPos=2`, `WPos=2`, `SPos=2` e `rota=sw`. Tornare in T-Runner a FChamber, risolvere la via luminosa per il Pianeta e configurare i quattro potenziometri. Integrare poi il ramo Conal col percorso principale. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)
+Ripartire dal decimo slot a `planetCentre` con entrambi gli interruttori del Pianeta accesi. Completare il collaudo dei quattro potenziometri, poi concatenare il percorso verso il caveau di Arin e le due azioni del plettro. [Walkthrough del finale](https://mysterymanor.net/walkthroughs/Alida/alida_english_3.htm)

@@ -56,6 +56,7 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyLoad, "verifyload", "Check loading an Alida save selected in the launcher"},
 	{kDebugVerifyMoon, "verifymoon", "Check the Moon tone puzzle and its original transport"},
 	{kDebugVerifyConal, "verifyconal", "Check the Conal thumb controls and the code for Arin's vault"},
+	{kDebugVerifyTurret, "verifyturret", "Check the original turret marbles and the sphere gate"},
 	DEBUG_CHANNEL_END
 };
 

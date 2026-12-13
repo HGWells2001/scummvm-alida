@@ -113,3 +113,7 @@ Alla paletta i controlli 1748, 1710 e 1569 impostano `WPos`, `SPos` e `NPos` a 2
 Nel Conal, 2636 accende la sorgente UV. I controlli 2624 e 2626 misurano `mouseV` in direzioni opposte, mentre 2625 misura `mouseH`. L’interprete riceve gli eventi durante il polling del pulsante. Le posizioni `1,1,1` abbassano la scala. I pulsanti 2560 e 2561 inseriscono 0 e 1 nell’ordine `01101011`. La prova osserva `conalPrisStatus=1` e `vaultStatus=0`.
 
 Gli script dei tavoli planetari usano `exit switch` per uscire dalla selezione del numero di lampi. Una regressione sintetica verifica che l’uscita termini solo lo `switch` e lasci proseguire il ciclo esterno.
+
+Al gazebo i controlli 3432, 3439 e 3440 leggono la direzione dei trascinamenti con `abs` e una soglia di tre pixel. Le tre sequenze originali portano `turretPuzz` a `000` e impostano `sphereGate=1`. Il filmato del portello produce 238 fotogrammi. Il controllo 3142 del corridoio del caveau centrale attiva `MVaultDoor` senza cambiare lo stato di serratura `vaultStatus`. Il sollevatore originale riproduce 542 fotogrammi fino al plettro.
+
+Nel piano dei potenziometri il comando di discesa in `0x2e6f08` attende 130 unità sul player d’ambiente mentre avvia `potLiftMechanics.mov`. Quando il player d’ambiente è fermo e sotto soglia, il motore usa il tempo dell’effetto meccanico già in riproduzione. La prova del Pianeta ha percorso una discesa completa dopo avere riprodotto il blocco con il solo effetto udibile.

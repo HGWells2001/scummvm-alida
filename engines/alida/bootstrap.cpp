@@ -247,6 +247,8 @@ public:
 	bool verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPrisonClues(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool rideLightTransport(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPotAccess(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyConservatoryModel(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -256,6 +258,8 @@ public:
 	bool enterPegheadController(const char *destination, ScriptError &error);
 	bool leavePegheadController(const char *destination, ScriptError &error);
 	bool verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool approachStrummer(ScriptError &error);
+	bool verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -809,6 +813,18 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 		}
 		if (property.equalsIgnoreCase("currentTime")) {
 			const PlayerPlayback *player = playback(*control);
+			// The Pot lift waits for the ambience while its covering sound plays.
+			// Use the cover's clock if the ambience is silent and cannot advance.
+			if (control->object.name.equalsIgnoreCase("ambience") && !control->playing &&
+			    control->currentTime <= 130 && activeCard() == "potLiftInternalFloor") {
+				Common::String effectProperty;
+				ObjectHeader *effectObject;
+				ControlRecord *effect;
+				if (resolveProperty(script, "currentTime of player \"tempSound\"", effectProperty, effectObject, effect) &&
+				    effect && effect->mediaPath.hasSuffixIgnoreCase("/potLiftMechanics.mov")) {
+					player = playback(*effect);
+				}
+			}
 			value = Common::String::format("%u", player ? player->position() : control->currentTime);
 			return true;
 		}
@@ -1603,7 +1619,8 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 		"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch",
 		"jackImagerSys1", "jackImagerSys2", "jackImagerSys3", "jackImagerSys4",
 		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "fretPuzz", "TFlyerSwitch", "stone", "ball", "drum",
-		"NPos", "NWPos", "WPos", "SWPos", "SPos", "rota", "gibsMillContr"
+		"NPos", "NWPos", "WPos", "SWPos", "SPos", "rota", "gibsMillContr",
+		"lightPuzz", "potCommenced", "potSys1P", "potSys2P", "potSys3P", "potSys4P"
 	};
 	Common::Array<Common::String> saved;
 	for (const char *key : keys)
@@ -1918,8 +1935,13 @@ bool BootstrapHost::verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::S
 	    !followHotspots(Common::Array<Common::String>(4, "forward"), "northHallFifth", error) ||
 	    !followHotspots({"left", "forward", "forward", "right"}, "lightPuzz interact", error))
 		return false;
-	debug(1, "Alida: reached the light puzzle controls");
+	return rideLightTransport(frame, projector, error) &&
+	       verifyPlanetSwitches(frame, projector, error) &&
+	       verifySaveRoundtrip(3, "planetCentre", error);
+}
 
+bool BootstrapHost::rideLightTransport(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	debug(1, "Alida: reached the light puzzle controls");
 	const struct {
 		const char *control;
 		const char *setting;
@@ -1943,6 +1965,7 @@ bool BootstrapHost::verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::S
 		error.message = "The original light puzzle script did not accept the three lights";
 		return false;
 	}
+	uint drawn;
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: solved the original light puzzle and composed %u image or video layers", drawn);
@@ -1956,7 +1979,7 @@ bool BootstrapHost::verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::S
 	if (!followHotspots({"forward"}, "planetTrunner", error) || !compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: rode the T-Runner to the Planet and composed %u image or video layers", drawn);
-	return verifyPlanetSwitches(frame, projector, error);
+	return true;
 }
 
 bool BootstrapHost::verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
@@ -2282,6 +2305,76 @@ bool BootstrapHost::verifyPeghead(Graphics::ManagedSurface &frame, Common::Seeka
 	return verifySaveRoundtrip(9, "GibsMill-trunner", error);
 }
 
+bool BootstrapHost::verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward", "right", "forward"}, "wharfTunnFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(7, "forward"), "northHallThird", error) ||
+	    !followHotspots({"right", "forward", "left", "forward", "left"}, "footbrSwitch interact", error))
+		return false;
+	if (_runtime.global("footbrDoor") == "1" && !clickControl("switchPatch", "mouseDown", error))
+		return false;
+	if (!followHotspots({"MVault access", "forward", "forward", "forward"}, "footbrTurnkeyCentre", error) ||
+	    !followHotspots({"left", "forward", "right"}, "footbrTurnkeyWestFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(8, "forward"), "turretInteract", error))
+		return false;
+
+	const struct {
+		const char *control;
+		const char *state;
+		const char *moves;
+	} marbles[] = {
+		{"top", "marbleOrderTop", "RRRUUU"},
+		{"mid", "marbleOrderMid", "ULLLU"},
+		{"bot", "marbleOrderBot", "RUURU"}
+	};
+	for (const auto &marble : marbles) {
+		for (char move : Common::String(marble.moves)) {
+			const Common::Point delta(move == 'L' ? -16 : move == 'R' ? 16 : 0, move == 'U' ? -16 : 0);
+			if (!dragControl(marble.control, delta, error))
+				return false;
+		}
+		if (_runtime.global(marble.state) != "10") {
+			error.message = Common::String::format("The original turret %s marble did not finish its sequence", marble.control);
+			return false;
+		}
+	}
+	if (_runtime.global("sphereGate") != "1" || _runtime.global("turretPuzz") != "000") {
+		error.message = "The original turret marbles did not unlock the sphere gate";
+		return false;
+	}
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: solved all three original turret marbles and composed the unlocked sphere gate with %u image or video layers", drawn);
+	return true;
+}
+
+bool BootstrapHost::approachStrummer(ScriptError &error) {
+	if (!followHotspots({"step back left", "right", "forward", "forward", "right", "down", "down", "right"}, "conalAccessTunnThird", error) ||
+	    !followHotspots({"forward", "forward", "right", "down", "downLadder", "down", "down", "step back left", "right"},
+	                    "conalSuppRingFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(6, "forward"), "conalTunnFifth", error) ||
+	    !followHotspots({"right", "forward", "forward", "forward", "left", "forward", "forward", "forward"},
+	                    "wharfCentre", error) ||
+	    !followHotspots({"left", "forward"}, "wharfTunnFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(5, "forward"), "northHallFirst", error) ||
+	    !followHotspots({"forward", "forward", "right", "forward", "right", "forward", "right"},
+	                    "mVaultSwitch interact", error))
+		return false;
+	if (_runtime.global("MVaultDoor") == "0" && !clickControl("switchPatch", "mouseDown", error))
+		return false;
+	if (!followHotspots({"MVault access"}, "northHallSecond", error) ||
+	    !followHotspots(Common::Array<Common::String>(4, "forward"), "mainVaultFirst", error) ||
+	    !followHotspots({"right", "forward", "forward", "forward"}, "mainVaultFourth", error) ||
+	    !followHotspots({"right", "MVLiftForward"}, "MVJacklift internal", error) ||
+	    !clickControl("MVJackliftButton", "mouseDown", error) ||
+	    !followHotspots({"forward"}, "strummerInteract", error))
+		return false;
+	debug(1, "Alida: reached the original strummer with Arin's vault ready");
+	return true;
+}
+
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	if (!followHotspots({"forward", "forward", "forward"}, "planetCentre", error) ||
 	    !followHotspots({"left", "left", "forward", "forward", "toLiteSwitch"}, "planetSwitch interactE", error))
@@ -2308,7 +2401,25 @@ bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: activated both Planet switches and composed %u image or video layers", drawn);
-	return verifySaveRoundtrip(3, "planetCentre", error);
+	return true;
+}
+
+bool BootstrapHost::verifyPotAccess(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "right", "forward"}, "gibsMillTRunnerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "fretTRunnerSeat") {
+		error.message = "The Peghead T-Runner did not return to the Fret cabinet";
+		return false;
+	}
+	if (!followHotspots(Common::Array<Common::String>(5, "forward"), "northHallThird", error) ||
+	    !followHotspots({"left", "forward", "forward", "left", "forward", "forward", "right"}, "lightPuzz interact", error) ||
+	    !rideLightTransport(frame, projector, error) || !verifyPlanetSwitches(frame, projector, error) ||
+	    !followHotspots({"step back right", "left", "forward", "forward"}, "planetCentre", error))
+		return false;
+	return verifySaveRoundtrip(10, "planetCentre", error);
 }
 
 bool BootstrapHost::enterFlyerCode(const char *state, const char *solution, ScriptError &error) {
@@ -2734,18 +2845,23 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 		if (verifyOnly) {
 			const bool verifyMoon = debugChannelSet(-1, kDebugVerifyMoon);
 			const bool verifyConal = debugChannelSet(-1, kDebugVerifyConal);
-			if (!verifyMoon && !verifyConal && !debugChannelSet(-1, kDebugVerifyRoute))
+			const bool verifyTurret = debugChannelSet(-1, kDebugVerifyTurret);
+			if (!verifyMoon && !verifyConal && !verifyTurret && !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
 			Graphics::ManagedSurface frame(bounds.width(), bounds.height(), Graphics::PixelFormat::createFormatRGBA32());
 			saveSession = &host;
 			bool passed;
-			if (host.activeCard() == "GibsMill-trunner" && verifyMoon)
+			if (host.activeCard() == "GibsMill-trunner" && verifyMoon && ConfMan.getInt("save_slot") == 9)
+				passed = host.verifyPotAccess(frame, projectorData, error);
+			else if (host.activeCard() == "GibsMill-trunner" && verifyMoon)
 				passed = host.verifyPeghead(frame, projectorData, error);
 			else if (host.activeCard() == "BchamberSecond" && verifyMoon)
 				passed = host.verifyFretPuzzle(frame, projectorData, error);
+			else if (host.activeCard() == "wharfSouth" && verifyTurret)
+				passed = host.verifyTurretMarbles(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifyConal)
-				passed = host.verifyArinVault(frame, projectorData, error);
+				passed = host.verifyArinVault(frame, projectorData, error) && host.approachStrummer(error);
 			else if (host.activeCard() == "studyTflyer" && verifyMoon)
 				passed = host.verifyConservatoryModel(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifyMoon)

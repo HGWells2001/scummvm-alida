@@ -49,7 +49,8 @@ enum {
 	kDebugVerifySave = 5,
 	kDebugVerifyLoad = 6,
 	kDebugVerifyMoon = 7,
-	kDebugVerifyConal = 8
+	kDebugVerifyConal = 8,
+	kDebugVerifyTurret = 9
 };
 
 Audio::RewindableAudioStream *openSound(const Common::FSNode &file);
