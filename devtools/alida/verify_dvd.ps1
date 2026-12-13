@@ -181,7 +181,7 @@ $prison = Invoke-ScummVM 'verify-fort-prison' @(
 if ($prison -notmatch "Alida: launcher restored card 'seafortsFort1First' with selectors '21435'" -or
     $prison -notmatch 'Alida: used the fort prison door handle' -or
     $prison -notmatch "Alida: start player 'music' with 'mP6\.aif'" -or
-    $prison -notmatch 'Alida: received the first timed fort prison lamp flash') {
+    $prison -notmatch 'Alida: completed the original timed fort prison lamp sequence') {
     throw "The prison continuation or timed lamp message failed. See $($run.FullName)."
 }
 Write-Output "DVD detection, original cinematics, Sea Forts, both save slots, launcher loading and the timed prison lamp passed. Logs in $($run.FullName)."

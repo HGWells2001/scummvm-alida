@@ -1769,18 +1769,22 @@ bool BootstrapHost::verifyPrisonClues(Graphics::ManagedSurface &frame, Common::S
 
 	if (!followHotspots({"step back left", "left", "forward", "right"}, "fortPrisFourth", error))
 		return false;
-	const uint32 deadline = _system.getMillis() + 2500;
-	while (_runtime.global("Lcycle") == "1" && int32(_system.getMillis() - deadline) < 0) {
-		if (!waitTicks(1) || !deliverPending()) {
-			error = _eventError;
+	const uint32 deadline = _system.getMillis() + 30000;
+	for (uint step = 2; step <= 14; ++step) {
+		const Common::String previous = Common::String::format("%u", step - 1);
+		const Common::String expected = Common::String::format("%u", step);
+		while (_runtime.global("Lcycle") == previous && int32(_system.getMillis() - deadline) < 0) {
+			if (!waitTicks(1) || !deliverPending()) {
+				error = _eventError;
+				return false;
+			}
+		}
+		if (_runtime.global("Lcycle") != expected) {
+			error.message = Common::String::format("The fort prison lamp did not reach sequence step %u", step);
 			return false;
 		}
 	}
-	if (_runtime.global("Lcycle") != "2") {
-		error.message = "The timed fort prison lamp did not flash";
-		return false;
-	}
-	debug(1, "Alida: received the first timed fort prison lamp flash");
+	debug(1, "Alida: completed the original timed fort prison lamp sequence");
 	return true;
 }
 
