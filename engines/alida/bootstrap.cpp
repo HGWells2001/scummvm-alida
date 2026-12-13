@@ -251,6 +251,7 @@ private:
 	uint controlLayer(uint index, const ControlRecord *target, uint &layer) const;
 	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
 	const ObjectHeader *scriptObject(uint script) const;
+	ControlRecord *scriptControl(uint script);
 	bool refreshFrame(ScriptError &error);
 	bool playVisualEffect(const Common::String &command);
 	void presentFrame();
@@ -353,6 +354,16 @@ const ObjectHeader *BootstrapHost::scriptObject(uint script) const {
 	for (const IndexedObject &entry : _scriptIds) {
 		if (entry.script == script)
 			return entry.object;
+	}
+	return nullptr;
+}
+
+ControlRecord *BootstrapHost::scriptControl(uint script) {
+	const ObjectHeader *object = scriptObject(script);
+	StackData *stack = _messagePosition.stack ? _messagePosition.stack : _currentStack;
+	for (ControlRecord &control : stack->controls) {
+		if (&control.object == object)
+			return &control;
 	}
 	return nullptr;
 }
@@ -1031,10 +1042,16 @@ bool BootstrapHost::runCommand(uint script, const Common::String &name, const Co
 	}
 	if (arguments.size() == 1 && (name.equalsIgnoreCase("show") ||
 	    name.equalsIgnoreCase("hide") || name.equalsIgnoreCase("stop") || name.equalsIgnoreCase("start"))) {
-		Common::String property;
-		ObjectHeader *object;
-		ControlRecord *control;
-		if (!resolveProperty("state of " + arguments[0], property, object, control) || !control)
+		ControlRecord *control = nullptr;
+		if (arguments[0].equalsIgnoreCase("me")) {
+			control = scriptControl(script);
+		} else {
+			Common::String property;
+			ObjectHeader *object;
+			if (!resolveProperty("state of " + arguments[0], property, object, control))
+				return false;
+		}
+		if (!control)
 			return false;
 		if (name.equalsIgnoreCase("start"))
 			return control->kind == ControlKind::Player && startPlayer(*control);
@@ -1044,9 +1061,9 @@ bool BootstrapHost::runCommand(uint script, const Common::String &name, const Co
 			if (PlayerPlayback *player = playback(*control))
 				player->stop();
 		} else if (name.equalsIgnoreCase("hide")) {
-			object->flags &= ~(1u << 11);
+			control->object.flags &= ~(1u << 11);
 		} else {
-			object->flags |= 1u << 11;
+			control->object.flags |= 1u << 11;
 		}
 		return true;
 	}
@@ -1341,6 +1358,36 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: reached the Pioneer entry and composed %u image or video layers", drawn);
+	if (!clickControl("forward", "mouseUp", error) || !clickControl("left", "mouseUp", error) ||
+	    !clickControl("forward", "mouseUp", error) || !clickControl("left", "mouseUp", error))
+		return false;
+	if (activeCard() != "pioneerHouse2Selctr" || _runtime.global("spun") != "1") {
+		error.message = "The Pioneer path did not reach house 2's selector";
+		return false;
+	}
+	if (!clickControl("pickUpRod", "mouseDown", error))
+		return false;
+	if (_runtime.global("rod") != "1") {
+		error.message = "The Pioneer rod was not picked up";
+		return false;
+	}
+	if (!clickControl("pickUpRod", "mouseDown", error))
+		return false;
+	if (_runtime.global("rod") != "0") {
+		error.message = "The Pioneer rod was not put back";
+		return false;
+	}
+	debug(1, "Alida: picked up and replaced the Pioneer rod");
+	if (!clickControl("pos 1", "mouseDown", error))
+		return false;
+	const Common::String selectors = _runtime.global("selectors");
+	if (selectors.size() < 2 || selectors[1] != '2') {
+		error.message = "House 2's selector did not advance to position 2";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: advanced Pioneer house 2's selector and composed %u image or video layers", drawn);
 	return true;
 }
 
