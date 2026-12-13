@@ -24,6 +24,8 @@ Nelle Mangrovie la prova apre il portello, visita la capanna 4 e apre il tavolo 
 
 La prova percorre poi le passerelle fra le altre tre capanne. In ciascuna apre il tavolo, seleziona il pianeta previsto e accende la lampada. Verifica cinque livelli di immagine o video sul quarto tavolo visitato. Il meccanismo di Jack che usa la configurazione resta da verificare.
 
+Il ripristino dal launcher dello slot del molo verifica anche il ripristino dell’acqua. Il messaggio del DVD diretto al pulsante della vista corrente viene risolto dopo che lo script di caricamento ha cambiato card.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa

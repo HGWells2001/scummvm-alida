@@ -427,6 +427,9 @@ ControlRecord *BootstrapHost::scriptControl(uint script) {
 }
 
 bool BootstrapHost::resolveMessageTarget(const Common::String &ref, StackPosition &position, Common::Array<uint> &path) {
+	// An unqualified named target refers to the current card after navigation.
+	if (position.stack == _currentStack)
+		position.card = _currentCard;
 	Common::Array<Common::String> parts;
 	if (!splitReference(ref, parts))
 		return false;
