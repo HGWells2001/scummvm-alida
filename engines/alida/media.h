@@ -22,13 +22,18 @@
 #define ALIDA_MEDIA_H
 
 #include "alida/projector.h"
+#include "audio/mixer.h"
+#include "common/ptr.h"
 
 namespace Audio {
-class AudioStream;
+class RewindableAudioStream;
 }
 namespace Common {
 class FSNode;
 class SeekableReadStream;
+}
+namespace Graphics {
+struct Surface;
 }
 namespace Video {
 class QuickTimeDecoder;
@@ -38,13 +43,38 @@ namespace Alida {
 
 enum {
 	kDebugVerifyData = 1,
-	kDebugVerifyStartup = 2
+	kDebugVerifyStartup = 2,
+	kDebugVerifyIntro = 3
 };
 
-Audio::AudioStream *openSound(const Common::FSNode &file);
+Audio::RewindableAudioStream *openSound(const Common::FSNode &file);
 bool openMovie(const Common::FSNode &file, Video::QuickTimeDecoder &decoder);
 bool verifyMedia(const Common::FSNode &root);
 bool verifyEmbeddedImages(Common::SeekableReadStream &file, const Common::Array<ControlRecord> &controls);
+
+class PlayerPlayback {
+public:
+	PlayerPlayback(Audio::Mixer &mixer, ControlRecord &control);
+	~PlayerPlayback();
+
+	bool start(const Common::FSNode &file);
+	void stop();
+	bool update();
+	void updateVolume();
+	const Graphics::Surface *frame() const { return _frame; }
+	const ControlRecord &control() const { return _control; }
+
+private:
+	byte mixerVolume() const;
+
+	Audio::Mixer &_mixer;
+	ControlRecord &_control;
+	Common::ScopedPtr<Video::QuickTimeDecoder> _movie;
+	Audio::SoundHandle _sound;
+	const Graphics::Surface *_frame = nullptr;
+	uint _frameCount = 0;
+	bool _audio = false;
+};
 
 } // namespace Alida
 

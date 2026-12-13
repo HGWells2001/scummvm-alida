@@ -36,7 +36,7 @@
 
 namespace Alida {
 
-Audio::AudioStream *openSound(const Common::FSNode &file) {
+Audio::RewindableAudioStream *openSound(const Common::FSNode &file) {
 	Common::ScopedPtr<Common::SeekableReadStream> stream(file.createReadStream());
 	if (!stream || stream->size() < 12)
 		return nullptr;
@@ -54,6 +54,104 @@ Audio::AudioStream *openSound(const Common::FSNode &file) {
 bool openMovie(const Common::FSNode &file, Video::QuickTimeDecoder &decoder) {
 	Common::SeekableReadStream *stream = file.createReadStream();
 	return stream && decoder.loadStream(stream);
+}
+
+PlayerPlayback::PlayerPlayback(Audio::Mixer &mixer, ControlRecord &control)
+	: _mixer(mixer), _control(control) {}
+
+PlayerPlayback::~PlayerPlayback() {
+	stop();
+}
+
+byte PlayerPlayback::mixerVolume() const {
+	return MIN<uint>(_control.playLoudness, 100) * Audio::Mixer::kMaxChannelVolume / 100;
+}
+
+bool PlayerPlayback::start(const Common::FSNode &file) {
+	stop();
+	_movie.reset();
+	_frame = nullptr;
+	_frameCount = 0;
+
+	if (_control.mediaPath.hasSuffixIgnoreCase(".mov")) {
+		Common::ScopedPtr<Video::QuickTimeDecoder> movie(new Video::QuickTimeDecoder());
+		if (!openMovie(file, *movie))
+			return false;
+		if (_control.currentTime && !movie->seek(Audio::Timestamp(0, _control.currentTime, 600)))
+			return false;
+		movie->setVolume(mixerVolume());
+		movie->start();
+		_movie.reset(movie.release());
+	} else {
+		Audio::RewindableAudioStream *sound = openSound(file);
+		if (!sound)
+			return false;
+		if (_control.currentTime) {
+			delete sound;
+			return false;
+		}
+		Audio::AudioStream *audio = sound;
+		if (_control.looping)
+			audio = Audio::makeLoopingAudioStream(sound, 0);
+		const Audio::Mixer::SoundType type =
+			_control.object.name.equalsIgnoreCase("music") ? Audio::Mixer::kMusicSoundType : Audio::Mixer::kSFXSoundType;
+		_mixer.playStream(type, &_sound, audio, -1, mixerVolume());
+		_audio = _mixer.isSoundHandleActive(_sound);
+		if (!_audio)
+			return false;
+	}
+
+	_control.playing = true;
+	debug(1, "Alida: start player '%s' with '%s'", _control.object.name.c_str(), file.getName().c_str());
+	return true;
+}
+
+void PlayerPlayback::stop() {
+	if (_movie && _movie->isPlaying())
+		_movie->stop();
+	if (_audio) {
+		_mixer.stopHandle(_sound);
+		_audio = false;
+	}
+	_control.playing = false;
+}
+
+bool PlayerPlayback::update() {
+	if (!_control.playing)
+		return false;
+
+	if (_audio) {
+		if (!_mixer.isSoundHandleActive(_sound))
+			stop();
+		return false;
+	}
+	if (!_movie)
+		return false;
+	if (_movie->endOfVideo()) {
+		if (!_control.looping || !_movie->seek(Audio::Timestamp())) {
+			debug(1, "Alida: player '%s' finished '%s' after %u frames", _control.object.name.c_str(),
+			      Common::Path(_control.mediaPath, '/').getLastComponent().toString('/').c_str(), _frameCount);
+			stop();
+			return false;
+		}
+	}
+	if (!_movie->needsUpdate())
+		return false;
+
+	const Graphics::Surface *nextFrame = _movie->decodeNextFrame();
+	if (!nextFrame)
+		return false;
+
+	_frame = nextFrame;
+	++_frameCount;
+	return true;
+}
+
+void PlayerPlayback::updateVolume() {
+	if (_audio)
+		_mixer.setChannelVolume(_sound, mixerVolume());
+	if (_movie)
+		_movie->setVolume(mixerVolume());
 }
 
 namespace {

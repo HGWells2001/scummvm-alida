@@ -1,9 +1,9 @@
 # Attività di Alida
 
 1. **Struttura dello stack.** Conservare stili, proprietà e dati per la composizione grafica. Il blocco radice e i sette sottostack sono leggibili fino al marcatore finale. Verificare gli asset incorporati nei sottostack e i record estesi di altre edizioni se disponibili.
-2. **Runtime MetaCard.** Estendere il runtime dagli handler di apertura a quelli del menu e della partita. Implementare cicli, attese e invio temporizzato, altre funzioni e proprietà, transizioni visuali e persistenza. Dare priorità alla nuova partita e al primo filmato.
+2. **Runtime MetaCard.** Estendere il runtime oltre il primo molo. I cicli, le attese e i messaggi temporizzati coprono la sequenza di apertura. Servono altre funzioni e proprietà, transizioni visive e persistenza.
 3. **Presentazione e input.** Estendere la composizione e gli eventi del mouse, già collegati per la prima card, a campi, grafiche, animazioni, transizioni visuali e tracce QuickTime. Stabilire come il programma originale realizza la rotazione della visuale. Verificare risoluzione e coordinate dei layer.
-4. **Media durante il gioco.** Abbinare gli script ai file, verificare durata, transizioni, loop, dissolvenze e sincronizzazione. Riprodurre dissolvenze, cue, dialoghi e sottotitoli. Le verifiche attuali coprono solo campioni iniziali e immagini statiche.
+4. **Media durante il gioco.** Abbinare gli script ai file, verificare durata, transizioni, loop, dissolvenze e sincronizzazione. Riprodurre dissolvenze, cue, dialoghi e sottotitoli. Le verifiche attuali coprono anche l’intero filmato d’apertura e l’avvio dei tre player del molo.
 5. **Interazioni e progressione.** Verificare ogni collegamento e meccanismo sul runtime, incluse condizioni iniziali, tentativi errati, sblocco, scene intermedie e finale.
 6. **Interfaccia e salvataggi.** Integrare menu del gioco, menu globale e slot. Serializzare le variabili e gli oggetti persistenti. Verificare almeno due stati intermedi di enigmi e il caricamento dal launcher.
 7. **Regressioni e rilascio.** Estendere CxxTest con fixture sintetiche e fare una partita completa dall'inizio al finale sui dati originali. Verificare integrità dell'installazione e confronto con Windows originale. Registrare la copertura effettiva nella documentazione. Valutare altre edizioni solo dopo averne misurato firme e differenze.

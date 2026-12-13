@@ -23,7 +23,7 @@ $config = Join-Path $run.FullName 'scummvm.ini'
 Set-Content -LiteralPath $config -Encoding ascii -Value @('[scummvm]', 'enable_unsupported_game_warning=false')
 
 function Invoke-ScummVM {
-    param([string] $Name, [string[]] $Options, [switch] $AllowFailure)
+    param([string] $Name, [string[]] $Options, [switch] $AllowFailure, [int] $TimeoutSeconds = 30)
     $info = [System.Diagnostics.ProcessStartInfo]::new($executable)
     $info.WorkingDirectory = Split-Path -Parent $executable
     $info.UseShellExecute = $false
@@ -40,7 +40,7 @@ function Invoke-ScummVM {
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        $exited = $process.WaitForExit(30000)
+        $exited = $process.WaitForExit($TimeoutSeconds * 1000)
         if (-not $exited) {
             $process.Kill()
             $process.WaitForExit()
@@ -97,4 +97,17 @@ if ($startup -notmatch "(?m)^Alida: startup selected DVD language '[EFSI]'" -or
     $startup -notmatch 'Alida: decoded startup cursor at hotspot 8,2') {
     throw "The original startup did not reach the expected initial card, graphics and cursor. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, 740 main cards, 3692 main controls, 7 substacks, 96 embedded images, 11 external media checks and startup script checks passed. Logs in $($run.FullName)."
+$intro = Invoke-ScummVM 'verify-intro' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyintro', $target
+) -TimeoutSeconds 150
+if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
+    $intro -notmatch "Alida: player 'tempMovie' finished 'Alida Opening F\.mov' after 1023 frames" -or
+    $intro -notmatch "Alida: opening sequence reached card 'wharfSouth'" -or
+    $intro -notmatch 'Alida: composed the wharf card with [1-9]\d* image or video layers' -or
+    $intro -notmatch "Alida: start player 'waterMovie' with 'wharfSouthWater21\.mov'" -or
+    $intro -notmatch "Alida: start player 'music' with 'mOoze3\.aif'" -or
+    $intro -notmatch "Alida: start player 'ambience' with 'aWharfAmbience\.aif'" -or
+    $intro -notmatch 'Alida: ran the first wharf idle message') {
+    throw "The new-game script, opening movie or first wharf scene failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and the first wharf scene passed. Logs in $($run.FullName)."

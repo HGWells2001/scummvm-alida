@@ -117,15 +117,19 @@ public:
 
 		ScriptError error;
 		Common::String language;
-		const bool verifyStartup = debugChannelSet(-1, kDebugVerifyStartup);
+		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro);
+		const bool verifyStartup = verifyIntro || debugChannelSet(-1, kDebugVerifyStartup);
 		const MessageResult startup = runBootstrap(*_system, root, exe, *stream, mainStack,
-		                                            substacks, verifyStartup, language, error);
+		                                            substacks, verifyStartup, verifyIntro, language, error);
 		debug(1, "Alida: startup selected DVD language '%s'", language.c_str());
 		if (startup == MessageResult::Failed)
 			debug(1, "Alida: startup stopped in %s at line %u: %s", error.handler.c_str(), error.line, error.message.c_str());
 
-		if (verifyStartup)
-			return startup == MessageResult::Handled && language.size() == 1 && Common::String("EFSI").contains(language[0]) ? Common::kNoError : Common::kReadingFailed;
+		if (verifyStartup) {
+			// The driver checks the logged milestone. Avoid a modal error
+			// dialog when running the original data under SDL dummy.
+			return Common::kNoError;
+		}
 
 		if (startup == MessageResult::Failed)
 			return Common::Error(Common::kUnsupportedGameidError,

@@ -69,11 +69,15 @@ struct ControlRecord {
 	int64 offset = 0;
 	Common::String mediaPath;
 	Common::String menuText;
+	Common::String fieldText;
 	Common::Point hotspot;
 	int64 imageOffset = 0;
 	uint32 imageSize = 0;
 	uint16 playLoudness = 100;
 	bool playing = false;
+	bool looping = false;
+	uint32 currentTime = 0;
+	byte blendLevel = 0;
 };
 
 struct StackData {

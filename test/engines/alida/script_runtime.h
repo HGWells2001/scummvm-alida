@@ -62,6 +62,24 @@ class AlidaScriptRuntimeTestSuite : public CxxTest::TestSuite {
 			return true;
 		}
 
+		Common::Array<uint> waits;
+		Common::String sentTarget;
+		Common::String sentMessage;
+		uint sentDelay = 0;
+
+		bool waitTicks(uint ticks) override {
+			waits.push_back(ticks);
+			return true;
+		}
+
+		bool sendMessage(uint script, const Common::String &target, const Common::String &message,
+		                 uint ticks) override {
+			sentTarget = target;
+			sentMessage = message;
+			sentDelay = ticks;
+			return true;
+		}
+
 		bool getProperty(uint script, const Common::String &reference, Common::String &value) override {
 			if (reference.equalsIgnoreCase("text of button ID 7")) {
 				value = menu;
@@ -239,6 +257,56 @@ public:
 		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
 		TS_ASSERT_EQUALS(runtime.global("completion"), "done");
 		TS_ASSERT_EQUALS(runtime.global("opened"), "yes");
+	}
+
+	void testRepeatWithStepAndNestedExit() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"global count\n"
+			"put 0 into count\n"
+			"repeat with n = 0 to 10 step 2\n"
+			"if n = 8 then exit repeat\n"
+			"put count + n into count\n"
+			"wait 2\n"
+			"end repeat\n"
+			"end Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("count"), "12");
+		TS_ASSERT_EQUALS(host.waits.size(), 4U);
+	}
+
+	void testSendUsesTargetAndEvaluatedDelay() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"send Resume to stack \"Setup Screen\" in 30 + 30\n"
+			"end Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(host.sentTarget, "stack \"Setup Screen\"");
+		TS_ASSERT_EQUALS(host.sentMessage, "Resume");
+		TS_ASSERT_EQUALS(host.sentDelay, 60U);
+	}
+
+	void testDeletesFinalPathItemAndReadsIndexedItem() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on Launch\n"
+			"global path,element\n"
+			"put item 2 of \"alpha,beta,gamma\" into element\n"
+			"set the itemDelimiter to \"/\"\n"
+			"put \"D:/game/engine.exe\" into path\n"
+			"delete the last item of path\n"
+			"end Launch\n"));
+		Alida::ScriptError error;
+		TS_ASSERT(runtime.send({0}, "Launch", {}, error) == Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("element"), "beta");
+		TS_ASSERT_EQUALS(runtime.global("path"), "D:/game");
 	}
 
 	void testReportsUnsupportedCommandAndSourceLine() {

@@ -321,7 +321,7 @@ private:
 		uint end = 0;
 	};
 
-	enum class BlockKind { If, Switch };
+	enum class BlockKind { If, Switch, Repeat };
 
 	struct Block {
 		BlockKind kind;
@@ -331,6 +331,11 @@ private:
 		bool last = false;
 		bool broken = false;
 		Common::String value;
+		Common::String variable;
+		uint body = 0;
+		double counter = 0;
+		double limit = 0;
+		double increment = 0;
 
 		Block(BlockKind type, bool parentActive, bool branchActive)
 			: kind(type), outer(parentActive), active(branchActive), matched(branchActive) {}
@@ -349,6 +354,8 @@ private:
 	bool reference(uint first, uint end, Common::String &value) const;
 	bool condition(uint first, uint end, bool &value);
 	Flow line(uint first, uint end);
+	Flow repeat(uint first, uint end);
+	Flow endRepeat(uint first);
 	Flow statement(uint first, uint end);
 	Common::String valueOf(const Common::String &name) const;
 	bool assign(const Common::String &name, const Common::String &value);
@@ -366,6 +373,7 @@ private:
 	Variables _constants;
 	Variables _globalNames;
 	Common::Array<Block> _blocks;
+	uint _resume = 0;
 };
 
 bool ScriptRuntime::Invocation::fail(const char *text, uint offset) {
@@ -387,9 +395,31 @@ bool ScriptRuntime::Invocation::reference(uint first, uint end, Common::String &
 	if (first == end)
 		return false;
 	const Token &last = _tokens[end - 1];
-	const uint start = _tokens[first].offset;
+	uint start = _tokens[first].offset;
 	const uint finish = last.offset + last.value.size() + (last.kind == TokenKind::String ? 2 : 0);
-	value = Common::String(_script.source.c_str() + start, finish - start);
+	value.clear();
+	for (uint i = first; i + 1 < end; ++i) {
+		const Token &kind = _tokens[i];
+		if (!isToken(kind, "image") && !isToken(kind, "button") && !isToken(kind, "player") &&
+		    !isToken(kind, "graphic") && !isToken(kind, "field") && !isToken(kind, "group") &&
+		    !isToken(kind, "card") && !isToken(kind, "stack"))
+			continue;
+		const uint index = i + (isToken(_tokens[i + 1], "id") ? 2 : 1);
+		if (index >= end || _tokens[index].kind != TokenKind::Word)
+			continue;
+
+		const Token &key = _tokens[index];
+		if (!_local.contains(key.value) && !_globalNames.contains(key.value) && !_constants.contains(key.value))
+			continue;
+		const Common::String evaluated = valueOf(key.value);
+		if (evaluated.contains('"') || evaluated.contains('\n') || evaluated.contains('\r'))
+			return false;
+		value += _script.source.substr(start, key.offset - start);
+		value += '"' + evaluated + '"';
+		start = key.offset + key.value.size();
+		i = index;
+	}
+	value += _script.source.substr(start, finish - start);
 	return true;
 }
 
@@ -709,6 +739,44 @@ bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &v
 		value = split == Common::String::npos ? items : items.substr(split + 1);
 		return true;
 	}
+	if (isToken(token, "the") && first + 5 < end && isToken(_tokens[first + 1], "number") &&
+	    isToken(_tokens[first + 2], "of") && isToken(_tokens[first + 3], "lines") &&
+	    isToken(_tokens[first + 4], "of")) {
+		Common::String text;
+		if (!evaluate(first + 5, end, text, depth + 1))
+			return false;
+		uint lines = text.empty() ? 0 : 1;
+		for (uint i = 0; i + 1 < text.size(); ++i) {
+			if (text[i] == '\n')
+				++lines;
+		}
+		value = Common::String::format("%u", lines);
+		return true;
+	}
+
+	if (isToken(token, "item")) {
+		const uint of = findToken(_tokens, first + 1, end, "of");
+		Common::String number, items;
+		double index;
+		if (of == end || !evaluate(first + 1, of, number, depth + 1) ||
+		    !asNumber(number, index) || index < 1 || index > 1048576 ||
+		    index != (uint)index || !evaluate(of + 1, end, items, depth + 1))
+			return false;
+		uint start = 0;
+		const char delimiter = _runtime._itemDelimiter[0];
+		for (uint i = 1; i < (uint)index; ++i) {
+			const auto split = items.find(delimiter, start);
+			if (split == Common::String::npos) {
+				value.clear();
+				return true;
+			}
+			start = split + 1;
+		}
+		const auto finish = items.find(delimiter, start);
+		value = items.substr(start, finish == Common::String::npos ? finish : finish - start);
+		return true;
+	}
+
 	if (isToken(token, "there") && isToken(_tokens[first + 1], "is"))
 		return fileExpression(first, end, value, depth);
 
@@ -744,9 +812,72 @@ bool ScriptRuntime::Invocation::condition(uint first, uint end, bool &value) {
 	return true;
 }
 
+ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::repeat(uint first, uint end) {
+	Block block(BlockKind::Repeat, isActive(), isActive());
+	block.body = end + 1;
+	if (first + 1 < end && block.active) {
+		const uint to = findToken(_tokens, first + 4, end, "to");
+		const uint step = findToken(_tokens, to + 1, end, "step");
+		Common::String a, b, delta;
+		block.increment = 1;
+		if (first + 5 >= end || !isToken(_tokens[first + 1], "with") ||
+		    _tokens[first + 2].kind != TokenKind::Word || !isToken(_tokens[first + 3], "=") ||
+		    to >= end || !evaluate(first + 4, to, a) || !asNumber(a, block.counter) ||
+		    !evaluate(to + 1, step, b) || !asNumber(b, block.limit) ||
+		    (step != end && (!evaluate(step + 1, end, delta) || !asNumber(delta, block.increment))) ||
+		    block.increment == 0) {
+			fail("Unsupported repeat range", _tokens[first].offset);
+			return Flow::Error;
+		}
+		block.variable = _tokens[first + 2].value;
+		block.active = block.increment > 0 ? block.counter <= block.limit : block.counter >= block.limit;
+		if (block.active && !assign(block.variable, Common::String::format("%.15g", block.counter))) {
+			fail("Cannot assign repeat counter", _tokens[first].offset);
+			return Flow::Error;
+		}
+	}
+	_blocks.push_back(block);
+	return Flow::Continue;
+}
+
+ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::endRepeat(uint first) {
+	if (_blocks.empty() || _blocks.back().kind != BlockKind::Repeat) {
+		fail("Unexpected end repeat", _tokens[first].offset);
+		return Flow::Error;
+	}
+
+	Block &block = _blocks.back();
+	if (block.active && !block.broken) {
+		if (block.variable.empty()) {
+			_resume = block.body;
+			return Flow::Continue;
+		}
+		const double next = block.counter + block.increment;
+		if (next == block.counter) {
+			fail("Repeat counter did not advance", _tokens[first].offset);
+			return Flow::Error;
+		}
+		block.counter = next;
+		if (block.increment > 0 ? next <= block.limit : next >= block.limit) {
+			if (!assign(block.variable, Common::String::format("%.15g", next))) {
+				fail("Cannot assign repeat counter", _tokens[first].offset);
+				return Flow::Error;
+			}
+			_resume = block.body;
+			return Flow::Continue;
+		}
+	}
+	_blocks.pop_back();
+	return Flow::Continue;
+}
+
 ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::line(uint first, uint end) {
 	const Token &token = _tokens[first];
 	const bool active = isActive();
+	if (isToken(token, "repeat"))
+		return repeat(first, end);
+	if (isToken(token, "end") && first + 2 == end && isToken(_tokens[first + 1], "repeat"))
+		return endRepeat(first);
 	if (isToken(token, "if")) {
 		const uint then = findToken(_tokens, first + 1, end, "then");
 		bool selected = false;
@@ -790,7 +921,9 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::line(uint first, uint
 
 	if (isToken(token, "switch")) {
 		Block selection(BlockKind::Switch, active, false);
-		if (active && !evaluate(first + 1, end, selection.value)) {
+		if (first + 1 == end)
+			selection.value = "true";
+		else if (active && !evaluate(first + 1, end, selection.value)) {
 			fail("Unsupported switch expression", token.offset);
 			return Flow::Error;
 		}
@@ -856,19 +989,7 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 				fail("Invalid variable declaration", command.offset);
 				return Flow::Error;
 			}
-			if (isToken(command, "constant")) {
-		Common::String initial;
-		if (first + 3 < end && _tokens[first + 1].kind == TokenKind::Word &&
-		    isToken(_tokens[first + 2], "=") && !_constants.contains(_tokens[first + 1].value) &&
-		    evaluate(first + 3, end, initial)) {
-			_constants[_tokens[first + 1].value] = initial;
-			return Flow::Continue;
-		}
-		fail("Unsupported constant declaration", command.offset);
-		return Flow::Error;
-	}
-
-	if (isToken(command, "global"))
+			if (isToken(command, "global"))
 				_globalNames[_tokens[i].value] = "";
 			else if (!_local.contains(_tokens[i].value))
 				_local[_tokens[i].value] = "";
@@ -876,15 +997,16 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 		return Flow::Continue;
 	}
 
-	if (isToken(command, "break") && first + 1 == end) {
+	const bool exitRepeat = isToken(command, "exit") && first + 2 == end && isToken(_tokens[first + 1], "repeat");
+	if ((isToken(command, "break") && first + 1 == end) || exitRepeat) {
 		for (uint i = _blocks.size(); i > 0; --i) {
 			Block &block = _blocks[i - 1];
 			block.active = false;
 			block.broken = true;
-			if (block.kind == BlockKind::Switch)
+			if (block.kind == (exitRepeat ? BlockKind::Repeat : BlockKind::Switch))
 				return Flow::Continue;
 		}
-		fail("Break outside switch", command.offset);
+		fail(exitRepeat ? "Exit outside repeat" : "Break outside switch", command.offset);
 		return Flow::Error;
 	}
 
@@ -953,6 +1075,14 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 	}
 
 	if (isToken(command, "delete")) {
+		const uint item = lastItem(first + 1, end);
+		if (item + 1 == end && _tokens[item].kind == TokenKind::Word) {
+			const Common::String &name = _tokens[item].value;
+			const Common::String items = valueOf(name);
+			const size_t split = items.findLastOf(_runtime._itemDelimiter[0]);
+			if (assign(name, split == Common::String::npos ? Common::String() : items.substr(0, split)))
+				return Flow::Continue;
+		}
 		TextRange target;
 		if (textRange(first + 1, end, target, 0, true) &&
 		    replaceText(target, target.begin, target.end, Common::String()))
@@ -979,6 +1109,43 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 		return Flow::Error;
 	}
 
+	if (isToken(command, "send")) {
+		const uint to = findToken(_tokens, first + 1, end, "to");
+		const uint in = findToken(_tokens, to + 1, end, "in");
+		Common::String message, target, delay;
+		double ticks = 0;
+		if (to < end && evaluate(first + 1, to, message) && reference(to + 1, in, target) &&
+		    (in == end || (evaluate(in + 1, end, delay) && asNumber(delay, ticks))) &&
+		    ticks >= 0 && ticks <= 86400 * 60 &&
+		    _runtime._host.sendMessage(_path[_pathIndex], target, message, (uint)ticks)) {
+			return Flow::Continue;
+		}
+		fail("Unsupported send target or message", command.offset);
+		return Flow::Error;
+	}
+
+	if (isToken(command, "wait")) {
+		if (first + 1 < end && isToken(_tokens[first + 1], "until")) {
+			for (;;) {
+				bool selected;
+				if (!condition(first + 2, end, selected))
+					break;
+				if (selected)
+					return Flow::Continue;
+				if (!_runtime._host.waitTicks(1))
+					break;
+			}
+		} else {
+			Common::String duration;
+			double ticks;
+			if (evaluate(first + 1, end, duration) && asNumber(duration, ticks) &&
+			    ticks >= 0 && ticks <= 86400 * 60 && _runtime._host.waitTicks((uint)ticks))
+				return Flow::Continue;
+		}
+		fail("Could not complete wait", command.offset);
+		return Flow::Error;
+	}
+
 	if (isToken(command, "unlock") && first + 2 < end && isToken(_tokens[first + 1], "screen") &&
 	    isToken(_tokens[first + 2], "with")) {
 		Common::String effect;
@@ -989,7 +1156,8 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 		return Flow::Error;
 	}
 
-	if ((isToken(command, "show") || isToken(command, "hide") || isToken(command, "stop") || isToken(command, "go")) &&
+	if ((isToken(command, "show") || isToken(command, "hide") || isToken(command, "stop") || isToken(command, "start") || isToken(command, "go") ||
+	    (isToken(command, "close") && !isToken(_tokens[MIN(first + 1, end - 1)], "file"))) &&
 	    first + 1 < end) {
 		Common::String target;
 		if (reference(first + 1, end, target) &&
@@ -1072,16 +1240,24 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::run(const Common::Arr
 	}
 
 	uint row = 0;
+	uint statements = 0;
 	while (row < _tokens.size()) {
 		uint end = row;
 		while (end < _tokens.size() && _tokens[end].kind != TokenKind::Newline)
 			++end;
 		if (end != row) {
+			if (++statements > 1000000) {
+				fail("MetaCard statement budget exhausted", _tokens[row].offset);
+				return Flow::Error;
+			}
+			_resume = end + 1;
 			const Flow flow = line(row, end);
 			if (flow != Flow::Continue)
 				return flow;
+			row = _resume;
+		} else {
+			row = end + 1;
 		}
-		row = end + 1;
 	}
 
 	if (!_blocks.empty()) {
