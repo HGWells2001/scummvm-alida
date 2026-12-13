@@ -1,6 +1,6 @@
 # Motore Alida per ScummVM
 
-Motore sperimentale per la versione DVD Windows di Alida. Il rilevatore usa la radice DVD con le cartelle `Alida Game` e `Alida V`. Il motore legge il proiettore MetaCard e i file multimediali originali. La build esegue gli script originali dal menu alla conclusione del filmato di apertura e consente di raggiungere la prima galleria del carrello dal molo. La navigazione nel resto del gioco è ancora in sviluppo.
+Motore sperimentale per la versione DVD Windows di Alida. Il rilevatore usa la radice DVD con le cartelle `Alida Game` e `Alida V`. Il motore legge il proiettore MetaCard e i file multimediali originali. La build esegue gli script originali dal menu alla conclusione del filmato di apertura e consente di raggiungere la banchina del carrello dal molo. La navigazione nel resto del gioco è ancora in sviluppo.
 
 ## Compilazione e prove su Windows
 
@@ -18,7 +18,7 @@ make -j8 AR="ar cr" RANLIB=ranlib STRIP=strip WINDRES=windres
 make -j6 AR="ar cr" RANLIB=ranlib STRIP=strip WINDRES=windres test
 ```
 
-Per verificare il rilevamento, la registrazione nel launcher, la lettura delle risorse e la sequenza di apertura e il percorso dal molo alla prima galleria del carrello, eseguire il comando seguente con PowerShell 7. Le DLL della build devono essere accessibili tramite `PATH`.
+Per verificare il rilevamento, la registrazione nel launcher, la lettura delle risorse e la sequenza di apertura e il percorso dal molo alla banchina del carrello, eseguire il comando seguente con PowerShell 7. Le DLL della build devono essere accessibili tramite `PATH`.
 
 ```powershell
 pwsh -File devtools/alida/verify_dvd.ps1 -ScummVM ./scummvm.exe -GameRoot "D:\Giochi scumm\alida" -OutputDirectory ./prove-alida

@@ -890,11 +890,25 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::line(uint first, uint
 			return Flow::Continue;
 		}
 		const uint otherwise = findToken(_tokens, then + 1, end, "else");
+		uint elseFirst = otherwise + 1;
+		uint elseEnd = end;
+		if (otherwise == end) {
+			uint next = end;
+			while (next < _tokens.size() && _tokens[next].kind == TokenKind::Newline)
+				++next;
+			if (next + 1 < _tokens.size() && isToken(_tokens[next], "else") &&
+			    _tokens[next + 1].kind != TokenKind::Newline && !isToken(_tokens[next + 1], "if")) {
+				elseFirst = elseEnd = next + 1;
+				while (elseEnd < _tokens.size() && _tokens[elseEnd].kind != TokenKind::Newline)
+					++elseEnd;
+				_resume = elseEnd + 1;
+			}
+		}
 		if (!active)
 			return Flow::Continue;
 		if (selected)
 			return statement(then + 1, otherwise);
-		return otherwise + 1 < end ? statement(otherwise + 1, end) : Flow::Continue;
+		return elseFirst < elseEnd ? statement(elseFirst, elseEnd) : Flow::Continue;
 	}
 
 	if (isToken(token, "else")) {

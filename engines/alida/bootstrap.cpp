@@ -668,6 +668,11 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 			value = Common::String::format("%u", control->playLoudness);
 			return true;
 		}
+		if (property.equalsIgnoreCase("currentTime")) {
+			const PlayerPlayback *player = playback(*control);
+			value = Common::String::format("%u", player ? player->position() : control->currentTime);
+			return true;
+		}
 		if (property.equalsIgnoreCase("paused")) {
 			value = control->playing ? "false" : "true";
 			return true;
@@ -1280,6 +1285,21 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: entered the carriage tunnel and composed %u image or video layers", drawn);
+	if (!clickControl("forward", "mouseUp", error))
+		return false;
+	if (activeCard() != "carriageTunnSecond" || _runtime.global("spun") != "3") {
+		error.message = "The tunnel did not reach its second card";
+		return false;
+	}
+	if (!clickControl("left", "mouseUp", error) || !clickControl("forward", "mouseUp", error))
+		return false;
+	if (activeCard() != "carriageTunnThird" || _runtime.global("spun") != "2") {
+		error.message = "The tunnel did not reach the carriage platform";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: reached the carriage platform and composed %u image or video layers", drawn);
 	return true;
 }
 

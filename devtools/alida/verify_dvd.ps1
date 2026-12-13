@@ -110,7 +110,9 @@ if ($intro -notmatch "Alida: new game reached card 'Monitor & Sound'" -or
     $intro -notmatch 'Alida: ran the first wharf idle message' -or
     $intro -notmatch "Alida: start player 'waterMovie' with 'wharfSouthWater20\.mov'" -or
     $intro -notmatch 'Alida: turned left to wharf view 20' -or
-    $intro -notmatch 'Alida: entered the carriage tunnel and composed [1-9]\d* image or video layers') {
-    throw "The new-game script, opening movie or route from the wharf to the carriage tunnel failed. See $($run.FullName)."
+    $intro -notmatch 'Alida: entered the carriage tunnel and composed [1-9]\d* image or video layers' -or
+    $intro -notmatch "Alida: start player 'ambience' with 'aConalAmbience\.aif'" -or
+    $intro -notmatch 'Alida: reached the carriage platform and composed [1-9]\d* image or video layers') {
+    throw "The new-game script, opening movie or route from the wharf to the carriage platform failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and navigation from the wharf to the carriage tunnel passed. Logs in $($run.FullName)."
+Write-Output "DVD detection, launcher registration, resource checks, startup, all 1023 opening frames and navigation from the wharf to the carriage platform passed. Logs in $($run.FullName)."

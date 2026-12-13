@@ -147,6 +147,13 @@ bool PlayerPlayback::update() {
 	return true;
 }
 
+uint32 PlayerPlayback::position() const {
+	if (!_control.playing)
+		return _control.currentTime;
+	const uint32 millis = _movie ? _movie->getTime() : _mixer.getSoundElapsedTime(_sound);
+	return uint64(millis) * 600 / 1000;
+}
+
 void PlayerPlayback::updateVolume() {
 	if (_audio)
 		_mixer.setChannelVolume(_sound, mixerVolume());

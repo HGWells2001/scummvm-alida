@@ -61,6 +61,7 @@ public:
 	void stop();
 	bool update();
 	void updateVolume();
+	uint32 position() const;
 	const Graphics::Surface *frame() const { return _frame; }
 	const ControlRecord &control() const { return _control; }
 

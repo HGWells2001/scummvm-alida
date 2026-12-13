@@ -146,6 +146,23 @@ public:
 		TS_ASSERT(runtime.send({0, 1}, "unknown", {}, error) == Alida::MessageResult::Unhandled);
 	}
 
+	void testInlineIfWithElseStatementOnNextLine() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe selected\n"
+			"global result\n"
+			"if selected is true then put \"first\" into result\n"
+			"else put \"second\" into result\n"
+			"put \" done\" after result\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {"true"}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("result"), "first done");
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {"false"}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("result"), "second done");
+	}
+
 	void testIfBranchesAndShortCircuit() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);
