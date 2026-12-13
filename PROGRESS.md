@@ -18,8 +18,10 @@ La regressione riparte anche dallo slot del molo, raggiunge il rompicapo luminos
 
 Il terzo slot è stato scritto dopo aver acceso entrambi gli interruttori. Lo script del DVD ripristina il centro del Pianeta e conserva i due interruttori. Lo slot compare nell’elenco e si carica dal launcher. Da quel punto la prova apre il portello del T-Flyer, verifica il rifiuto della combinazione iniziale, aziona i quattro controlli e riproduce il viaggio di 1.134 fotogrammi fino a Jack.
 
+Il quarto slot è stato scritto a Jack e caricato dal launcher. La prova raggiunge la finestra nord-est e abbassa lo sguardo. La card riceve il messaggio temporizzato originale destinato alla lampada. Il collaudo del segnale luminoso di Jack richiede ancora l’attivazione della capanna. La prova prosegue fino al sollevatore, riproduce i 348 fotogrammi della discesa e scende all’ingresso delle Mangrovie.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
 
-La prova dallo slot del Pianeta termina a `jackWalkFirst` (5491), con orientamento 1. Avanzare sulla passerella di Jack verso la finestra nord-est e verificare la consegna di `flashNE`, inviata dalla vista abbassata. Estendere poi il percorso verso il sollevatore e le capanne.
+La prova dallo slot di Jack termina a `mangrovesJackDoorSecond` (4133), con orientamento 11. Avanzare a `mangrovesJackDoorFirst` (4126), aprire il portello con la maniglia, quindi raggiungere la capanna 4 e verificare il suo tavolo solare.

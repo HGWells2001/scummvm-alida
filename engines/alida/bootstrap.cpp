@@ -75,6 +75,15 @@ bool readSelector(const Common::String &part, Selector &selector) {
 		return false;
 	selector.kind = part.substr(0, split);
 	selector.key = part.substr(split + 1);
+	if (selector.kind.equalsIgnoreCase("cd"))
+		selector.kind = "card";
+	if (selector.kind.equalsIgnoreCase("btn"))
+		selector.kind = "button";
+	if (selector.kind.equalsIgnoreCase("card") &&
+	    (selector.key.hasPrefixIgnoreCase("button ") || selector.key.hasPrefixIgnoreCase("btn "))) {
+		selector.kind = "button";
+		selector.key = selector.key.substr(selector.key.find(' ') + 1);
+	}
 	selector.key.trim();
 	if (selector.key.hasPrefixIgnoreCase("id ")) {
 		selector.byId = true;
@@ -135,6 +144,16 @@ int findControl(const StackData &stack, uint card, int parent, const Selector &s
 		}
 	}
 	return match;
+}
+
+int findCard(const StackData &stack, const Selector &selector) {
+	for (uint card = 0; card < stack.cards.size(); ++card) {
+		const ObjectHeader &object = stack.cards[card].object;
+		if (selector.byId ? Common::String::format("%u", object.id) == selector.key :
+		                   object.name.equalsIgnoreCase(selector.key))
+			return card;
+	}
+	return -1;
 }
 
 Common::String rectString(const Common::Rect &rect) {
@@ -230,6 +249,7 @@ public:
 	bool verifyLightPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
 private:
@@ -251,6 +271,7 @@ private:
 
 	static uint32 milliseconds(uint ticks);
 	bool dispatch(const Common::Array<uint> &path, StackPosition position, const Common::String &message);
+	bool resolveMessageTarget(const Common::String &ref, StackPosition &position, Common::Array<uint> &path);
 	bool controlPath(StackPosition position, int control, Common::Array<uint> &path);
 	bool deliverPending();
 	bool closeStack(const Common::String &target);
@@ -404,6 +425,50 @@ ControlRecord *BootstrapHost::scriptControl(uint script) {
 	return nullptr;
 }
 
+bool BootstrapHost::resolveMessageTarget(const Common::String &ref, StackPosition &position, Common::Array<uint> &path) {
+	Common::Array<Common::String> parts;
+	if (!splitReference(ref, parts))
+		return false;
+
+	uint count = parts.size();
+	Selector selector;
+	if (!readSelector(parts[count - 1], selector))
+		return false;
+	if (selector.kind.equalsIgnoreCase("stack")) {
+		StackData *stack = findStack(selector);
+		if (!stack)
+			return false;
+		position = {stack, stack == _currentStack ? _currentCard : 0};
+		if (--count == 0) {
+			uint id;
+			if (!scriptId(stack->header.object, id))
+				return false;
+			path.push_back(id);
+			return true;
+		}
+		if (!readSelector(parts[count - 1], selector))
+			return false;
+	}
+
+	if (selector.kind.equalsIgnoreCase("card")) {
+		const int card = findCard(*position.stack, selector);
+		if (card < 0)
+			return false;
+		position.card = card;
+		--count;
+	}
+
+	int parent = -1;
+	while (count) {
+		if (!readSelector(parts[--count], selector) || !canSelect(selector))
+			return false;
+		parent = findControl(*position.stack, position.card, parent, selector);
+		if (parent < 0)
+			return false;
+	}
+	return controlPath(position, parent, path);
+}
+
 bool BootstrapHost::sendMessage(uint script, const Common::String &target, const Common::String &message, uint ticks) {
 	StackPosition position = _messagePosition.stack ? _messagePosition : StackPosition{_currentStack, _currentCard};
 	Common::Array<uint> path;
@@ -421,18 +486,8 @@ bool BootstrapHost::sendMessage(uint script, const Common::String &target, const
 			if (index == position.stack->controls.size() || !controlPath(position, index, path))
 				return false;
 		}
-	} else {
-		Selector selector;
-		if (!readSelector(target, selector))
-			return false;
-		StackData *targetStack = findStack(selector);
-		if (!targetStack)
-			return false;
-		position = {targetStack, targetStack == _currentStack ? _currentCard : 0};
-		uint id;
-		if (!scriptId(targetStack->header.object, id))
-			return false;
-		path.push_back(id);
+	} else if (!resolveMessageTarget(target, position, path)) {
+		return false;
 	}
 
 	if (!ticks)
@@ -511,15 +566,10 @@ bool BootstrapHost::go(const Common::String &destination) {
 		if (!stack)
 			return false;
 	} else if (selector.kind.equalsIgnoreCase("card")) {
-		const auto matches = [&selector](const ObjectHeader &object) {
-			if (selector.byId)
-				return Common::String::format("%u", object.id) == selector.key;
-			return object.name.equalsIgnoreCase(selector.key);
-		};
-		while (card < stack->cards.size() && !matches(stack->cards[card].object))
-			++card;
-		if (card == stack->cards.size())
+		const int found = findCard(*stack, selector);
+		if (found < 0)
 			return false;
+		card = found;
 	} else {
 		return false;
 	}
@@ -1907,6 +1957,50 @@ bool BootstrapHost::verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::S
 	if (!followHotspots({"forward"}, "jackWalkFirst", error) || !compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: solved the Planet T-Flyer puzzle and arrived at Jack with %u image or video layers", drawn);
+	return verifySaveRoundtrip(4, "jackWalkFirst", error);
+}
+
+bool BootstrapHost::verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	if (!followHotspots({"right", "forward", "left", "forward", "window", "down"}, "jackNEwindow dn", error))
+		return false;
+
+	uint id = 0;
+	for (const PendingMessage &event : _pending) {
+		if (event.message.equalsIgnoreCase("flashNE") && event.position.stack == _currentStack &&
+		    event.position.card == _currentCard) {
+			id = event.id;
+			break;
+		}
+	}
+	if (!id) {
+		error.message = "Jack's northeast window did not schedule its original lamp message";
+		return false;
+	}
+	if (!waitTicks(61) || !deliverPending()) {
+		error = _eventError;
+		return false;
+	}
+	for (const PendingMessage &event : _pending) {
+		if (event.id == id) {
+			error.message = "Jack's northeast window lamp message was not delivered";
+			return false;
+		}
+	}
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: Jack's northeast window received its original named card message and composed %u image or video layers", drawn);
+
+	if (!followHotspots({"step back left", "right", "right", "forward"}, "jackWalkSecond", error) ||
+	    !followHotspots({"right", "forward", "forward", "right", "forward"}, "jackNW", error) ||
+	    !followHotspots({"right", "forward", "forward", "right", "jackLiftForward"}, "jacklift internalTop", error) ||
+	    !clickControl("MVJackliftButton", "mouseUp", error) ||
+	    !followHotspots({"forward"}, "mangrovesJackDoorSecond", error) ||
+	    !compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: rode Jack's original lift to the Mangroves and composed %u image or video layers", drawn);
 	return true;
 }
 
@@ -2148,6 +2242,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				passed = host.verifyLightPuzzle(frame, projectorData, error);
 			else if (host.activeCard() == "planetCentre")
 				passed = host.verifyPlanetFlyer(frame, projectorData, error);
+			else if (host.activeCard() == "jackWalkFirst")
+				passed = host.verifyJackAndLift(frame, projectorData, error);
 			else
 				passed = host.verifyPrisonClues(frame, projectorData, error);
 			saveSession = nullptr;

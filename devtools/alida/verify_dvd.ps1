@@ -215,7 +215,21 @@ if ($flyer -notmatch "Alida: launcher restored card 'planetCentre' with selector
     $flyer -notmatch "Alida: player 'tempMovie' finished 'TFlyerHatchOpenPlanetExt F\.mov' after 175 frames" -or
     $flyer -notmatch 'Alida: the Planet T-Flyer refused the initial code' -or
     $flyer -notmatch "Alida: player 'tempMovie' finished 'TFlyerPL-\)JA F\.mov' after 1134 frames" -or
-    $flyer -notmatch 'Alida: solved the Planet T-Flyer puzzle and arrived at Jack with [1-9]\d* image or video layers') {
+    $flyer -notmatch 'Alida: solved the Planet T-Flyer puzzle and arrived at Jack with [1-9]\d* image or video layers' -or
+    $flyer -notmatch "Alida: saved and restored 'jackWalkFirst' with the original scripts") {
     throw "The Planet T-Flyer puzzle or its trip to Jack failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, three save slots, launcher loading, prison signal, Planet puzzles and Jack arrival passed. Logs in $($run.FullName)."
+$slots = Invoke-ScummVM 'verify-jack-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*4\s+Alida verification 4') {
+    throw "The Jack save is missing from the launcher. See $($run.FullName)."
+}
+$jack = Invoke-ScummVM 'verify-jack-lift' @(
+    '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifyroute', '--save-slot=4', $target
+) -TimeoutSeconds 75
+if ($jack -notmatch "Alida: launcher restored card 'jackWalkFirst' with selectors '11113'" -or
+    $jack -notmatch "Alida: Jack's northeast window received its original named card message and composed [1-9]\d* image or video layers" -or
+    $jack -notmatch "Alida: player 'tempMovie' finished 'Buttes jacklift down 0 F\.mov' after 348 frames" -or
+    $jack -notmatch "Alida: rode Jack's original lift to the Mangroves and composed [1-9]\d* image or video layers") {
+    throw "The Jack window message or the lift to the Mangroves failed. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, four save slots, prison signal, Planet puzzles, Jack and lift to the Mangroves passed. Logs in $($run.FullName)."
