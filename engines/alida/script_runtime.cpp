@@ -333,6 +333,7 @@ private:
 		Common::String value;
 		Common::String variable;
 		uint body = 0;
+		uint remaining = 0;
 		uint conditionStart = 0;
 		uint conditionEnd = 0;
 		bool repeatWhileTrue = false;
@@ -854,6 +855,22 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::repeat(uint first, ui
 		_blocks.push_back(block);
 		return Flow::Continue;
 	}
+	if (first + 1 < end && block.active && isToken(_tokens[end - 1], "times")) {
+		uint countStart = first + 1;
+		if (isToken(_tokens[countStart], "for"))
+			++countStart;
+		Common::String value;
+		double count;
+		if (countStart >= end - 1 || !evaluate(countStart, end - 1, value) ||
+		    !asNumber(value, count) || count < -1000000 || count > 1000000 || count != (int)count) {
+			fail("Unsupported repeat count", _tokens[first].offset);
+			return Flow::Error;
+		}
+		block.active = count > 0;
+		block.remaining = block.active ? (uint)count : 0;
+		_blocks.push_back(block);
+		return Flow::Continue;
+	}
 	if (first + 1 < end && block.active) {
 		const uint to = findToken(_tokens, first + 4, end, "to");
 		const uint step = findToken(_tokens, to + 1, end, "step");
@@ -899,6 +916,13 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::endRepeat(uint first)
 				return Flow::Error;
 			}
 			if (selected == block.repeatWhileTrue)
+				_resume = block.body;
+			else
+				_blocks.pop_back();
+			return Flow::Continue;
+		}
+		if (block.remaining) {
+			if (--block.remaining)
 				_resume = block.body;
 			else
 				_blocks.pop_back();
@@ -1251,10 +1275,19 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 	if ((isToken(command, "show") || isToken(command, "hide") || isToken(command, "stop") || isToken(command, "start") || isToken(command, "go") ||
 	    (isToken(command, "close") && !isToken(_tokens[MIN(first + 1, end - 1)], "file"))) &&
 	    first + 1 < end) {
+		const uint at = isToken(command, "show") ? findToken(_tokens, first + 1, end, "at") : end;
 		Common::String target;
-		if (reference(first + 1, end, target) &&
-		    _runtime._host.runCommand(_path[_pathIndex], command.value, {target}))
-			return Flow::Continue;
+		if (reference(first + 1, at, target)) {
+			bool located = true;
+			if (at < end) {
+				const uint comma = findToken(_tokens, at + 1, end, ",");
+				Common::String x, y;
+				located = comma < end && evaluate(at + 1, comma, x) && evaluate(comma + 1, end, y) &&
+				          _runtime._host.setProperty(_path[_pathIndex], "loc of " + target, x + "," + y);
+			}
+			if (located && _runtime._host.runCommand(_path[_pathIndex], command.value, {target}))
+				return Flow::Continue;
+		}
 		fail(Common::String::format("Unsupported control for %s", command.value.c_str()).c_str(), command.offset);
 		return Flow::Error;
 	}

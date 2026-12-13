@@ -277,12 +277,19 @@ if ($slots -notmatch '(?m)^\s*6\s+Alida verification 6') {
 }
 $model = Invoke-ScummVM 'verify-conservatory-model' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=6', $target
-) -TimeoutSeconds 160
+) -TimeoutSeconds 390
 if ($model -notmatch "Alida: launcher restored card 'studyTflyer' with selectors '11113'" -or
     $model -notmatch "Alida: player 'tempMovie' finished 'ptrollerBall ani\.mov' after 15 frames" -or
     $model -notmatch "Alida: player 'tempMovie' finished 'ballstone ani F\.mov' after 716 frames" -or
     $model -notmatch "Alida: player 'tempMovie' finished 'conservShutterDoor ani\.mov' after 133 frames" -or
-    $model -notmatch 'Alida: solved the original Conservatory model and composed [1-9]\d* image or video layers') {
-    throw "The Conservatory model, its movie selections or its success sequence failed. See $($run.FullName)."
+    $model -notmatch 'Alida: solved the original Conservatory model and composed [1-9]\d* image or video layers' -or
+    $model -notmatch "Alida: player 'tempMovie' finished 'TFlyerCO-\)SW 1 F\.mov' after 1254 frames" -or
+    $model -notmatch 'Alida: set the original guitar Switch and composed [1-9]\d* image or video layers' -or
+    $model -notmatch "Alida: saved and restored 'BchamberSecond' with the original scripts") {
+    throw "The Conservatory model, return flight, guitar Switch or its save failed. See $($run.FullName)."
 }
-Write-Output "DVD detection, original cinematics, Sea Forts, six save slots, Planet and Mangrove puzzles, the Observatory, the Study and the Conservatory model passed. Logs in $($run.FullName)."
+$slots = Invoke-ScummVM 'verify-guitar-switch-slot' @('--list-saves')
+if ($slots -notmatch '(?m)^\s*7\s+Alida verification 7') {
+    throw "The guitar Switch save is missing from the launcher. See $($run.FullName)."
+}
+Write-Output "DVD detection, original cinematics, Sea Forts, seven save slots, Planet and Mangrove puzzles, the Observatory, the Study, the Conservatory model and the guitar Switch passed. Logs in $($run.FullName)."

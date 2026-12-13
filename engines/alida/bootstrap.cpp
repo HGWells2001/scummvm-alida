@@ -250,6 +250,7 @@ public:
 	bool verifyMoonPuzzle(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifySwitchFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyConservatoryModel(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifySwitchSetting(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -1554,7 +1555,7 @@ bool BootstrapHost::verifySaveRoundtrip(int slot, const char *destination, Scrip
 	const char *const keys[] = {
 		"selectors", "rod", "cab", "liteSwitchEast", "liteSwitchWest", "TFlyerPLswitch",
 		"jackImagerSys1", "jackImagerSys2", "jackImagerSys3", "jackImagerSys4",
-		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "TFlyerSwitch"
+		"NEHut", "SEHut", "SWHut", "NWHut", "mTone", "TFlyerSwitch", "stone", "ball", "drum"
 	};
 	Common::Array<Common::String> saved;
 	for (const char *key : keys)
@@ -2020,7 +2021,45 @@ bool BootstrapHost::verifyConservatoryModel(Graphics::ManagedSurface &frame, Com
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: solved the original Conservatory model and composed %u image or video layers", drawn);
-	return true;
+	return verifySwitchSetting(frame, projector, error);
+}
+
+bool BootstrapHost::verifySwitchSetting(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	if (!followHotspots({"left", "forward", "left", "forward", "right", "forward"}, "TPikeFirst", error) ||
+	    !followHotspots(Common::Array<Common::String>(7, "forward"), "studyTflyer", error) ||
+	    !followHotspots({"forward", "forward"}, "studyTFlyerSeat", error) ||
+	    !clickControl("TRunnerActivator", "mouseDown", error))
+		return false;
+	if (activeCard() != "switchTFlyerSeat") {
+		error.message = "The Study T-Flyer did not return to the Switch";
+		return false;
+	}
+	if (!followHotspots({"forward", "forward", "left", "forward", "forward", "forward"}, "AchamberExit", error) ||
+	    !followHotspots({"left", "forward", "forward", "right"}, "p/troller interact", error))
+		return false;
+
+	for (uint press = 0; press < 14 && _runtime.global("drum") != "4"; ++press) {
+		if (!clickControl("p/troller button", "mouseDown", error))
+			return false;
+	}
+	if (_runtime.global("drum") != "4") {
+		error.message = "The water tone machine did not reach the guitar's required setting";
+		return false;
+	}
+
+	if (!followHotspots({"right", "forward", "forward", "right", "forward"}, "BchamberEntry", error) ||
+	    !followHotspots({"left", "forward", "left", "up stairs", "left"}, "landing", error) ||
+	    !clickControl("switchLever", "mouseDown", error))
+		return false;
+	if (_runtime.global("ball") != "v") {
+		error.message = "The Switch did not reach the final guitar setting";
+		return false;
+	}
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: set the original guitar Switch and composed %u image or video layers", drawn);
+	return verifySaveRoundtrip(7, "BchamberSecond", error);
 }
 
 bool BootstrapHost::verifyPlanetSwitches(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {

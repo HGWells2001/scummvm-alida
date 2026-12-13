@@ -481,6 +481,25 @@ public:
 		TS_ASSERT_EQUALS(runtime.global("result"), "235");
 	}
 
+	void testRepeatsAnEvaluatedNumberOfTimes() {
+		Host host;
+		Alida::ScriptRuntime runtime(host);
+		TS_ASSERT(runtime.addScript(
+			"on probe\n"
+			"global count\n"
+			"put 0 into count\n"
+			"repeat for (1 + 2) times\n"
+			"  put count + 1 into count\n"
+			"end repeat\n"
+			"repeat 0 times\n"
+			"  put 99 into count\n"
+			"end repeat\n"
+			"end probe\n"));
+		Alida::ScriptError error;
+		TS_ASSERT_EQUALS(runtime.send({0}, "probe", {}, error), Alida::MessageResult::Handled);
+		TS_ASSERT_EQUALS(runtime.global("count"), "3");
+	}
+
 	void testReportsUnsupportedCommandAndSourceLine() {
 		Host host;
 		Alida::ScriptRuntime runtime(host);
