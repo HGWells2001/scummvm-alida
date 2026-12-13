@@ -373,6 +373,8 @@ private:
 	bool enterFlyerCode(const char *state, const char *solution, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
 	bool verifyLogbook(ScriptError &error);
+	bool setFretSelectors(const Common::String &solution, ScriptError &error);
+	bool verifyFretCodeClue(ScriptError &error);
 	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error, bool legacy = true);
 	bool canSaveGame() const override;
 	bool canLoadGame() const override;
@@ -2814,23 +2816,9 @@ bool BootstrapHost::verifyFretPuzzle(Graphics::ManagedSurface &frame, Common::Se
 	    !followHotspots({"left", "forward", "forward", "left", "forward", "forward", "right"}, "fretPuzz interact", error))
 		return false;
 
-	const Common::String solution = "12131214";
-	const Common::String initial = _runtime.global("fretNumbers");
-	if (initial.size() != solution.size()) {
-		error.message = "The fret cabinet has an invalid number of selectors";
+	if (!setFretSelectors("22222222", error) || !verifyFretCodeClue(error) ||
+	    !setFretSelectors("12131214", error))
 		return false;
-	}
-	for (uint i = 0; i < solution.size(); ++i) {
-		if (initial[i] < '1' || initial[i] > '4') {
-			error.message = "A fret selector is out of range";
-			return false;
-		}
-		const uint presses = (solution[i] - initial[i] + 4) % 4;
-		for (uint press = 0; press < presses; ++press) {
-			if (!clickControl(Common::String::format("fret %u rct", i + 1), "mouseDown", error))
-				return false;
-		}
-	}
 	if (_runtime.global("fretPuzz") != "out") {
 		error.message = "The original fret puzzle did not reveal its T-Runner";
 		return false;
@@ -2848,6 +2836,91 @@ bool BootstrapHost::verifyFretPuzzle(Graphics::ManagedSurface &frame, Common::Se
 		return false;
 	debug(1, "Alida: rode the original fret T-Runner to the Peghead and composed %u image or video layers", drawn);
 	return verifySaveRoundtrip(8, "GibsMill-trunner", error);
+}
+
+bool BootstrapHost::setFretSelectors(const Common::String &solution, ScriptError &error) {
+	const Common::String initial = _runtime.global("fretNumbers");
+	if (initial.size() != solution.size()) {
+		error.message = "The fret cabinet has an invalid number of selectors";
+		return false;
+	}
+	for (uint i = 0; i < solution.size(); ++i) {
+		if (initial[i] < '1' || initial[i] > '4') {
+			error.message = "A fret selector is out of range";
+			return false;
+		}
+		const uint presses = (solution[i] - initial[i] + 4) % 4;
+		for (uint press = 0; press < presses; ++press) {
+			if (!clickControl(Common::String::format("fret %u rct", i + 1), "mouseDown", error))
+				return false;
+		}
+	}
+	return true;
+}
+
+bool BootstrapHost::verifyFretCodeClue(ScriptError &error) {
+	int target;
+	Common::Point point;
+	if (!findHotspot("fretPuzzButton", target, point, error))
+		return false;
+	Selector image;
+	image.kind = "image";
+	image.key = "rct";
+	const int background = findControl(*_currentStack, _currentCard, -1, image);
+	if (background < 0) {
+		error.message = "The original fret cabinet has no background image";
+		return false;
+	}
+
+	class FretRelease : public Common::EventSource {
+	public:
+		FretRelease(OSystem &system, const ControlRecord &background, const Common::Point &point)
+			: _system(system), _background(background), _point(point), _deadline(system.getMillis() + 12000) {}
+		bool pollEvent(Common::Event &event) override {
+			if (released)
+				return false;
+			revealed = _background.mediaPath.hasSuffixIgnoreCase("/fretPuzzleVaultDoorsCode.jpg");
+			if (!revealed && int32(_system.getMillis() - _deadline) < 0)
+				return false;
+			event.type = Common::EVENT_LBUTTONUP;
+			event.mouse = _point;
+			released = true;
+			return true;
+		}
+		bool allowMapping() const override { return false; }
+		bool released = false;
+		bool revealed = false;
+	private:
+		OSystem &_system;
+		const ControlRecord &_background;
+		Common::Point _point;
+		uint32 _deadline;
+	} release(_system, _currentStack->controls[background], point);
+
+	Common::EventManager *events = _system.getEventManager();
+	Common::Event event;
+	event.type = Common::EVENT_LBUTTONDOWN;
+	event.mouse = point;
+	events->pushEvent(event);
+	pumpWaitEvents();
+	Common::EventDispatcher *dispatcher = events->getEventDispatcher();
+	dispatcher->registerSource(&release, false);
+	const bool pressed = pointerMessage(target, "mouseDown", error);
+	dispatcher->unregisterSource(&release);
+	if (!release.released) {
+		event.type = Common::EVENT_LBUTTONUP;
+		events->pushEvent(event);
+		pumpWaitEvents();
+	}
+	_queuedInput.clear();
+	if (!pressed)
+		return false;
+	if (!release.revealed) {
+		error.message = "Holding the original fret button did not reveal the vault code";
+		return false;
+	}
+	debug(1, "Alida: holding the original fret button revealed the vault code at all twos");
+	return true;
 }
 
 bool BootstrapHost::verifyArinVault(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {

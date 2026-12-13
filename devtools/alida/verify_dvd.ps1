@@ -307,10 +307,11 @@ if ($slots -notmatch '(?m)^\s*7\s+Alida verification 7') {
 }
 $fret = Invoke-ScummVM 'verify-fret' @(
     '--gfx-mode=surfacesdl', '--gui-theme=builtin', '--debuglevel=1', '--debugflags=verifymoon', '--save-slot=7', $target
-) -TimeoutSeconds 200
+) -TimeoutSeconds 260
 if ($fret -notmatch "Alida: launcher restored card 'BchamberSecond' with selectors '11113'" -or
     $fret -notmatch "Alida: player 'tempMovie' finished 'TRunnerSW-\)FCspin&trip F\.mov' after 615 frames" -or
     $fret -notmatch "Alida: player 'tempMovie' finished 'fret 8\.mov' after 16 frames" -or
+    $fret -notmatch 'Alida: holding the original fret button revealed the vault code at all twos' -or
     $fret -notmatch 'Alida: solved the original eight-selector fret puzzle' -or
     $fret -notmatch "Alida: player 'tempMovie' finished 'TRunnerFC-\)HDspin&trip F\.mov' after 891 frames" -or
     $fret -notmatch "Alida: saved and restored 'GibsMill-trunner' with the original scripts") {

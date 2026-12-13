@@ -62,6 +62,8 @@ L’Osservatorio è percorribile fino alla tavola degli undici oggetti e al suo 
 
 La regressione italiana gira verso la cella dello Studio, riproduce i 794 fotogrammi del dialogo di Leval e decodifica tutte le dodici immagini originali dei sottotitoli prima di completare il finale alternativo. Nei filmati con la card bloccata il motore compone il sottotitolo in una superficie separata sopra il filmato.
 
+La prova del mobile di Luke ora imposta tutti gli otto selettori a 2 e tiene premuto il pulsante finché lo script mostra la tavola del codice delle celle. Poi imposta la combinazione del T-Runner, verifica il viaggio alla paletta e ripristina lo slot di arrivo.
+
 Il repository privato e il ramo di sviluppo sono [scummvm-alida](https://github.com/HGWells2001/scummvm-alida/tree/codex/alida). La [pagina dei commit](https://github.com/HGWells2001/scummvm-alida/commits/codex/alida/) identifica l'ultimo commit remoto.
 
 ## Punto di ripresa
