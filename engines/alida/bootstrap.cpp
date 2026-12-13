@@ -249,7 +249,8 @@ private:
 	int hitControl(const Common::Point &position) const;
 	uint controlLayer(const ControlRecord *target) const;
 	uint controlLayer(uint index, const ControlRecord *target, uint &layer) const;
-	bool clickControl(const Common::String &name, ScriptError &error);
+	bool clickControl(const Common::String &name, const Common::String &message, ScriptError &error);
+	const ObjectHeader *scriptObject(uint script) const;
 	bool refreshFrame(ScriptError &error);
 	PlayerPlayback *playback(const ControlRecord &control) const;
 	bool startPlayer(ControlRecord &control);
@@ -293,6 +294,7 @@ private:
 	Common::SeekableReadStream *_displayProjector = nullptr;
 	Common::Array<Common::SharedPtr<PlayerPlayback>> _players;
 	Common::Array<Common::Event> _queuedInput;
+	Common::Point _pointerPosition;
 	bool _present = false;
 };
 
@@ -344,18 +346,20 @@ bool BootstrapHost::dispatch(const Common::Array<uint> &path, StackPosition posi
 	return result != MessageResult::Failed;
 }
 
+const ObjectHeader *BootstrapHost::scriptObject(uint script) const {
+	for (const IndexedObject &entry : _scriptIds) {
+		if (entry.script == script)
+			return entry.object;
+	}
+	return nullptr;
+}
+
 bool BootstrapHost::sendMessage(uint script, const Common::String &target, const Common::String &message, uint ticks) {
 	StackPosition position = _messagePosition.stack ? _messagePosition : StackPosition{_currentStack, _currentCard};
 	Common::Array<uint> path;
 	if (target.equalsIgnoreCase("me")) {
 		path.push_back(script);
-		const ObjectHeader *sender = nullptr;
-		for (const IndexedObject &entry : _scriptIds) {
-			if (entry.script == script) {
-				sender = entry.object;
-				break;
-			}
-		}
+		const ObjectHeader *sender = scriptObject(script);
 		if (sender == &position.stack->cards[position.card].object) {
 			uint stack;
 			if (!scriptId(position.stack->header.object, stack))
@@ -563,12 +567,15 @@ bool BootstrapHost::getProperty(uint script, const Common::String &ref, Common::
 		return true;
 	}
 	if (ref.equalsIgnoreCase("mouseV") || ref.equalsIgnoreCase("mouseH")) {
-		const Common::Point mouse = _system.getEventManager()->getMousePos();
-		value = Common::String::format("%d", ref.equalsIgnoreCase("mouseV") ? mouse.y : mouse.x);
+		value = Common::String::format("%d", ref.equalsIgnoreCase("mouseV") ? _pointerPosition.y : _pointerPosition.x);
+		return true;
+	}
+	if (ref.equalsIgnoreCase("mouseLoc")) {
+		value = Common::String::format("%d,%d", _pointerPosition.x, _pointerPosition.y);
 		return true;
 	}
 	if (ref.equalsIgnoreCase("mouseControl")) {
-		const int target = hitControl(_system.getEventManager()->getMousePos());
+		const int target = hitControl(_pointerPosition);
 		const uint layer = target < 0 ? 0 : controlLayer(&_currentStack->controls[target]);
 		value = layer ? Common::String::format("control %u", layer) : Common::String();
 		return true;
@@ -865,6 +872,14 @@ bool BootstrapHost::readFile(const Common::String &path, uint length, Common::St
 
 bool BootstrapHost::callFunction(uint script, const Common::String &name,
                                  const Common::Array<Common::String> &arguments, Common::String &value) {
+	if (name.equalsIgnoreCase("within") && arguments.size() == 2 && arguments[0].equalsIgnoreCase("me")) {
+		const ObjectHeader *object = scriptObject(script);
+		int point[2];
+		if (!object || !parseCoordinates(arguments[1], point, ARRAYSIZE(point)))
+			return false;
+		value = object->bounds.contains(point[0], point[1]) ? "true" : "false";
+		return true;
+	}
 	if (name.equalsIgnoreCase("flushEvents") && arguments.size() == 1 &&
 	    (arguments[0].equalsIgnoreCase("all") || arguments[0].equalsIgnoreCase("mouseUp"))) {
 		pumpWaitEvents();
@@ -958,6 +973,9 @@ void BootstrapHost::pumpWaitEvents() {
 			_quit = true;
 			continue;
 		}
+		if (event.type == Common::EVENT_MOUSEMOVE || event.type == Common::EVENT_LBUTTONDOWN ||
+		    event.type == Common::EVENT_LBUTTONUP)
+			_pointerPosition = event.mouse;
 		if (event.type == Common::EVENT_MOUSEMOVE && !_queuedInput.empty() &&
 		    _queuedInput.back().type == Common::EVENT_MOUSEMOVE)
 			_queuedInput.back() = event;
@@ -1189,7 +1207,7 @@ int BootstrapHost::hitControl(const Common::Point &position) const {
 	return -1;
 }
 
-bool BootstrapHost::clickControl(const Common::String &name, ScriptError &error) {
+bool BootstrapHost::clickControl(const Common::String &name, const Common::String &message, ScriptError &error) {
 	Common::Array<uint> order;
 	visibleControls(order, -1);
 	for (uint index : order) {
@@ -1197,8 +1215,10 @@ bool BootstrapHost::clickControl(const Common::String &name, ScriptError &error)
 		if (object.name.equalsIgnoreCase(name) && !object.bounds.isEmpty()) {
 			const Common::Point center(object.bounds.left + object.bounds.width() / 2,
 			                           object.bounds.top + object.bounds.height() / 2);
-			if (hitControl(center) == (int)index)
-				return pointerMessage(index, "mouseDown", error);
+			if (hitControl(center) == (int)index) {
+				_pointerPosition = center;
+				return pointerMessage(index, message, error);
+			}
 		}
 	}
 	error.message = "Cannot hit visible control " + name;
@@ -1208,7 +1228,7 @@ bool BootstrapHost::clickControl(const Common::String &name, ScriptError &error)
 bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
-	if (!clickControl("NewGame", error))
+	if (!clickControl("NewGame", "mouseDown", error))
 		return false;
 	while (activeCard() == "changeCD" && !_pending.empty()) {
 		_system.delayMillis(10);
@@ -1222,7 +1242,7 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		error.message = "The new-game script did not open the setup card";
 		return false;
 	}
-	if (!clickControl("Done", error))
+	if (!clickControl("Done", "mouseDown", error))
 		return false;
 	debug(1, "Alida: opening sequence reached card '%s'", activeCard().c_str());
 	if (activeCard() != "wharfSouth") {
@@ -1243,6 +1263,23 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		return false;
 	}
 	debug(1, "Alida: ran the first wharf idle message");
+	if (!clickControl("left", "mouseUp", error))
+		return false;
+	if (_runtime.global("spun") != "20" || !compose(frame, projector, drawn, error)) {
+		if (error.message.empty())
+			error.message = "The wharf did not turn to view 20";
+		return false;
+	}
+	debug(1, "Alida: turned left to wharf view 20");
+	if (!clickControl("forward", "mouseUp", error))
+		return false;
+	if (activeCard() != "carriageTunnFirst" || _runtime.global("spun") != "10") {
+		error.message = "The wharf exit did not reach the carriage tunnel";
+		return false;
+	}
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	debug(1, "Alida: entered the carriage tunnel and composed %u image or video layers", drawn);
 	return true;
 }
 
@@ -1280,6 +1317,7 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 	_system.updateScreen();
 
 	Common::EventManager *events = _system.getEventManager();
+	_pointerPosition = events->getMousePos();
 	int hovered = -1;
 	while (!_quit && !events->shouldQuit() && !events->shouldReturnToLauncher()) {
 		Common::Event event;
@@ -1299,7 +1337,8 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 
 			const StackData *beforeStack = _currentStack;
 			const uint beforeCard = _currentCard;
-			const int target = hitControl(event.mouse);
+			_pointerPosition = event.mouse;
+			const int target = hitControl(_pointerPosition);
 			if (event.type == Common::EVENT_MOUSEMOVE && hovered != target) {
 				if (hovered >= 0 && !pointerMessage(hovered, "mouseLeave", error))
 					return false;
