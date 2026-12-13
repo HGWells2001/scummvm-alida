@@ -22,6 +22,7 @@
 
 #include "common/array.h"
 #include "common/stream.h"
+#include "common/textconsole.h"
 
 namespace Alida {
 
@@ -138,7 +139,7 @@ bool readObjectHeader(Common::SeekableReadStream &file, ObjectHeader &object) {
 	if (!canRead(file, 4))
 		return false;
 	file.readUint16BE(); // Display flags
-	const uint16 colors = file.readUint16BE();
+	const uint16 colors = object.colorCount = file.readUint16BE();
 	for (uint i = 0; i < colors; ++i) {
 		if (!skip(file, 6) || !readLegacyString(file, unused))
 			return false;
@@ -154,7 +155,7 @@ bool readObjectHeader(Common::SeekableReadStream &file, ObjectHeader &object) {
 	const int16 y = file.readSint16BE();
 	const uint16 width = file.readUint16BE();
 	const uint16 height = file.readUint16BE();
-	if (!width || !height || (int)x + width > 32767 || (int)y + height > 32767)
+	if ((int)x + width > 32767 || (int)y + height > 32767)
 		return false;
 	object.bounds = Common::Rect(x, y, x + width, y + height);
 
@@ -189,7 +190,7 @@ bool readStackHeader(Common::SeekableReadStream &file, int64 offset, StackHeader
 	const byte kind = file.readByte();
 	Common::String unused;
 	if (kind != 2 || !readLegacyString(file, unused) || !canRead(file, 1) || file.readByte() != 3 ||
-	    !readObjectHeader(file, header.object))
+	    !readObjectHeader(file, header.object) || header.object.bounds.isEmpty())
 		return false;
 
 	header.bodyOffset = file.pos();
@@ -245,6 +246,228 @@ bool seekToCards(Common::SeekableReadStream &file, const StackHeader &stack) {
 			return false;
 	}
 	return skipNamedProperties(file);
+}
+
+enum RecordTag : byte {
+	kEnd = 0,
+	kStack = 3,
+	kGroupEnd = 6,
+	kButtonState = 9,
+	kFieldText = 11,
+	kParagraph = 12,
+	kTextRun = 13
+};
+
+bool skipSizedBlock(Common::SeekableReadStream &file) {
+	return canRead(file, 4) && skip(file, file.readUint32BE());
+}
+
+bool skipTaggedBlock(Common::SeekableReadStream &file, byte tag, uint length) {
+	while (canRead(file, 1)) {
+		if (file.readByte() != tag)
+			return file.seek(-1, SEEK_CUR);
+		if (!skip(file, length))
+			return false;
+	}
+	return false;
+}
+
+bool readButton(Common::SeekableReadStream &file, uint32 flags) {
+	Common::String menuName;
+	Common::String ignored;
+	const bool hasMenuText = (flags & (1u << 23)) != 0;
+	if ((flags & (1u << 25)) && !skip(file, 5 * 4))
+		return false; // Icon IDs
+	if ((flags & (1u << 21)) && !readLegacyString(file, ignored))
+		return false; // Label
+	if ((flags & (1u << 24)) && !skip(file, 2))
+		return false; // Label width
+	if (!(flags & (1u << 22)) && !skip(file, 8))
+		return false; // Margins
+	if (!readLegacyString(file, menuName) ||
+	    (hasMenuText && !readLegacyString(file, ignored)) ||
+	    !canRead(file, 2))
+		return false;
+
+	file.readByte(); // Button family and mouse button
+	const byte mode = file.readByte();
+	if ((mode == 1 || mode == 8) && (!menuName.empty() || hasMenuText) && !skip(file, 2))
+		return false; // Menu selection
+	if ((flags & (1u << 26)) && !skip(file, 2))
+		return false; // Menu line count
+	return readLegacyString(file, ignored) && skip(file, 4) &&
+	       skipNamedProperties(file) && skipTaggedBlock(file, kButtonState, 5);
+}
+
+bool skipTextRun(Common::SeekableReadStream &file) {
+	if (!canRead(file, 4))
+		return false;
+
+	Common::String ignored;
+	const uint32 flags = file.readUint32BE();
+	if ((flags & (1u << 3)) && !skip(file, 2))
+		return false; // Font table index
+	if (flags & (1u << 14)) {
+		if (!skip(file, 6) || ((flags & (1u << 18)) && !readLegacyString(file, ignored)))
+			return false;
+	}
+	if (flags & (1u << 17)) {
+		if (!skip(file, 6) || ((flags & (1u << 20)) && !readLegacyString(file, ignored)))
+			return false;
+	}
+	if ((flags & (1u << 16)) && !skip(file, 2))
+		return false; // Baseline shift
+	if ((flags & (1u << 21)) && !readLegacyString(file, ignored))
+		return false; // Link
+	if ((flags & (1u << 22)) && !readLegacyString(file, ignored))
+		return false; // Image source
+	return skip(file, 4); // Range inside the paragraph
+}
+
+bool readField(Common::SeekableReadStream &file, uint32 flags) {
+	if (!skip(file, 10))
+		return false; // Margins and indent
+	if ((flags & (1u << 26)) && (!canRead(file, 2) || !skip(file, file.readUint16BE() * 2)))
+		return false; // Tabs
+	if (!skipNamedProperties(file))
+		return false;
+
+	while (canRead(file, 1)) {
+		if (file.readByte() != kFieldText)
+			return file.seek(-1, SEEK_CUR);
+		if (!canRead(file, 4))
+			return false;
+
+		const uint32 id = file.readUint32BE();
+		if (id & 0x80000000) {
+			if (!canRead(file, 1) || !skip(file, file.readByte()))
+				return false;
+			continue;
+		}
+
+		while (canRead(file, 1)) {
+			if (file.readByte() != kParagraph) {
+				if (!file.seek(-1, SEEK_CUR))
+					return false;
+				break;
+			}
+			if (!canRead(file, 2) || !skip(file, file.readUint16BE()))
+				return false;
+
+			while (canRead(file, 1)) {
+				if (file.readByte() != kTextRun) {
+					if (!file.seek(-1, SEEK_CUR))
+						return false;
+					break;
+				}
+				if (!skipTextRun(file))
+					return false;
+			}
+		}
+	}
+	return false;
+}
+
+bool readImage(Common::SeekableReadStream &file, ControlRecord &control) {
+	const uint32 flags = control.object.flags;
+	const uint32 compression = flags & (3u << 17 | 1u << 22);
+	const uint16 colors = control.object.colorCount;
+
+	if (flags & (1u << 16)) {
+		if (!readLegacyString(file, control.mediaPath))
+			return false;
+	} else if (colors || compression || (flags & (1u << 15))) {
+		if (colors > 8 || compression || (flags & (1u << 15))) {
+			if ((flags & (1u << 20)) && !skip(file, 2))
+				return false; // Repeat count
+			if (!canRead(file, 4))
+				return false;
+			control.imageSize = file.readUint32BE();
+			control.imageOffset = file.pos();
+			if (!skip(file, control.imageSize))
+				return false;
+		} else {
+			for (uint i = 0; i < colors; ++i) {
+				if (!skipSizedBlock(file))
+					return false; // Indexed image planes
+			}
+		}
+
+		if (!skipSizedBlock(file) || ((flags & (1u << 23)) && !skip(file, 4)))
+			return false; // Mask, then optional bitmap size
+	}
+	return skip(file, (flags & (1u << 26)) ? 6 : 4) && skipNamedProperties(file);
+}
+
+bool skipPointList(Common::SeekableReadStream &file) {
+	return skip(file, 2) && canRead(file, 2) && skip(file, file.readUint16BE() * 4);
+}
+
+bool readGraphic(Common::SeekableReadStream &file, uint32 flags) {
+	if (!skip(file, 4))
+		return false; // Angle and line width
+
+	const uint32 style = flags & 7;
+	switch (style) {
+	case 1: // Rounded rectangle
+	case 5: // Regular polygon
+		if (!skip(file, 2))
+			return false;
+		break;
+	case 4: // Oval
+		if (!skip(file, 4))
+			return false;
+		break;
+	case 2: // Polygon
+		if (!skipPointList(file))
+			return false;
+		// Fall through to the line or curve point list.
+		[[fallthrough]];
+	case 3: // Curve
+	case 6: // Line
+		if (!skipPointList(file))
+			return false;
+		break;
+	default:
+		break;
+	}
+	if ((flags & (1u << 20)) && (!canRead(file, 2) || !skip(file, file.readUint16BE())))
+		return false; // Dash lengths
+	Common::String label;
+	return (!(flags & (1u << 25)) || readLegacyString(file, label)) && skipNamedProperties(file);
+}
+
+bool readGroup(Common::SeekableReadStream &file, uint32 flags) {
+	Common::String label;
+	return (!(flags & (1u << 21)) || readLegacyString(file, label)) &&
+	       (!(flags & (1u << 19)) || skip(file, 8)) &&
+	       (!(flags & (1u << 25)) || skip(file, 8)) &&
+	       skipNamedProperties(file);
+}
+
+bool readControl(Common::SeekableReadStream &file, ControlRecord &control) {
+	if (!readObjectHeader(file, control.object))
+		return false;
+
+	const uint32 flags = control.object.flags;
+	switch (control.kind) {
+	case ControlKind::Group:
+		return readGroup(file, flags);
+	case ControlKind::Button:
+		return readButton(file, flags);
+	case ControlKind::Field:
+		return readField(file, flags);
+	case ControlKind::Image:
+		return readImage(file, control);
+	case ControlKind::Graphic:
+		return readGraphic(file, flags);
+	case ControlKind::Player: {
+		Common::String callbacks;
+		return readLegacyString(file, control.mediaPath) &&
+		       skip(file, 12) && readLegacyString(file, callbacks) && skipNamedProperties(file);
+	}
+	}
+	return false;
 }
 
 } // namespace
@@ -308,6 +531,48 @@ bool readCards(Common::SeekableReadStream &file, const StackHeader &stack,
 			card.controlIds.push_back(file.readUint32BE());
 		}
 		found.push_back(Common::move(card));
+	}
+	return false;
+}
+
+bool readControls(Common::SeekableReadStream &file, int64 offset,
+                  Common::Array<ControlRecord> &controls) {
+	if (offset < 0 || !file.seek(offset))
+		return false;
+
+	Common::Array<ControlRecord> found;
+	Common::Array<int> groups;
+	while (canRead(file, 1)) {
+		const int64 start = file.pos();
+		const byte tag = file.readByte();
+		if (tag == kEnd || tag == kStack) {
+			if (!groups.empty())
+				return false;
+			controls = Common::move(found);
+			return true;
+		}
+		if (tag == kGroupEnd) {
+			if (groups.empty())
+				return false;
+			groups.pop_back();
+			continue;
+		}
+
+		ControlRecord control;
+		control.offset = start;
+		control.kind = static_cast<ControlKind>(tag);
+		control.parentIndex = groups.empty() ? -1 : groups.back();
+		if (!readControl(file, control)) {
+			warning("Alida: could not read control tag %u at %lld", tag, (long long)start);
+			return false;
+		}
+
+		if (control.kind == ControlKind::Group) {
+			if (groups.size() >= 64)
+				return false;
+			groups.push_back(found.size());
+		}
+		found.push_back(Common::move(control));
 	}
 	return false;
 }

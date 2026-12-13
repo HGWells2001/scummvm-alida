@@ -27,6 +27,7 @@
 #include "common/fs.h"
 #include "common/ptr.h"
 #include "common/stream.h"
+#include "common/substream.h"
 #include "common/textconsole.h"
 #include "graphics/surface.h"
 #include "image/jpeg.h"
@@ -64,6 +65,17 @@ enum class SampleKind {
 	PNG
 };
 
+bool decodeImage(Common::SeekableReadStream &stream, SampleKind kind) {
+	Image::JPEGDecoder jpeg;
+	Image::PNGDecoder png;
+	Image::ImageDecoder &decoder = kind == SampleKind::JPEG ?
+		static_cast<Image::ImageDecoder &>(jpeg) : static_cast<Image::ImageDecoder &>(png);
+	if (!decoder.loadStream(stream))
+		return false;
+	const Graphics::Surface *surface = decoder.getSurface();
+	return surface && surface->w && surface->h;
+}
+
 bool decodeSample(const Common::FSNode &file, SampleKind kind) {
 	switch (kind) {
 	case SampleKind::Movie: {
@@ -83,14 +95,7 @@ bool decodeSample(const Common::FSNode &file, SampleKind kind) {
 		Common::ScopedPtr<Common::SeekableReadStream> fileStream(file.createReadStream());
 		if (!fileStream)
 			return false;
-		Image::JPEGDecoder jpeg;
-		Image::PNGDecoder png;
-		Image::ImageDecoder &decoder = kind == SampleKind::JPEG ?
-			static_cast<Image::ImageDecoder &>(jpeg) : static_cast<Image::ImageDecoder &>(png);
-		if (!decoder.loadStream(*fileStream))
-			return false;
-		const Graphics::Surface *surface = decoder.getSurface();
-		return surface && surface->w && surface->h;
+		return decodeImage(*fileStream, kind);
 	}
 	}
 	return false;
@@ -125,6 +130,33 @@ bool verifyMedia(const Common::FSNode &root) {
 			passed = false;
 		}
 	}
+	return passed;
+}
+
+bool verifyEmbeddedImages(Common::SeekableReadStream &file, const Common::Array<ControlRecord> &controls) {
+	uint decoded = 0;
+	bool passed = true;
+	for (const ControlRecord &control : controls) {
+		if (control.kind != ControlKind::Image || !control.imageSize)
+			continue;
+
+		const uint32 compression = control.object.flags & (3u << 17 | 1u << 22);
+		if (compression != (2u << 17) && compression != (3u << 17)) {
+			warning("Alida: unsupported embedded image format for object %u", control.object.id);
+			passed = false;
+			continue;
+		}
+
+		Common::SeekableSubReadStream image(&file, control.imageOffset,
+		                                   control.imageOffset + control.imageSize);
+		if (decodeImage(image, compression == (2u << 17) ? SampleKind::JPEG : SampleKind::PNG)) {
+			++decoded;
+		} else {
+			warning("Alida: could not decode embedded image for object %u", control.object.id);
+			passed = false;
+		}
+	}
+	debugC(kDebugVerifyData, "Alida: decoded %u embedded images", decoded);
 	return passed;
 }
 

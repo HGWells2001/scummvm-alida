@@ -25,6 +25,7 @@
 #include "common/config-manager.h"
 #include "common/debug.h"
 #include "common/fs.h"
+#include "common/hashmap.h"
 #include "common/ptr.h"
 #include "common/stream.h"
 #include "common/textconsole.h"
@@ -68,8 +69,30 @@ public:
 			controlReferences += card.controlIds.size();
 		debug(1, "Alida: read %u cards and %u control references; control data starts at %lld",
 		      cards.size(), controlReferences, (long long)controlOffset);
-		if (debugChannelSet(-1, kDebugVerifyData))
-			return verifyMedia(root) ? Common::kNoError : Common::kReadingFailed;
+		Common::Array<ControlRecord> controls;
+		if (!readControls(*stream, controlOffset, controls))
+			return Common::Error(Common::kReadingFailed, "Could not read the MetaCard controls");
+
+		Common::HashMap<uint32, uint> topLevelControls;
+		for (uint i = 0; i < controls.size(); ++i) {
+			if (controls[i].parentIndex < 0)
+				topLevelControls[controls[i].object.id] = i;
+		}
+
+		uint missing = 0;
+		for (const CardRecord &card : cards) {
+			for (uint32 id : card.controlIds) {
+				if (!topLevelControls.contains(id))
+					++missing;
+			}
+		}
+
+		debug(1, "Alida: read %u controls; %u card control references unresolved", controls.size(), missing);
+		if (debugChannelSet(-1, kDebugVerifyData)) {
+			const bool mediaPassed = verifyMedia(root);
+			const bool embeddedPassed = verifyEmbeddedImages(*stream, controls);
+			return mediaPassed && embeddedPassed && !missing ? Common::kNoError : Common::kReadingFailed;
+		}
 
 		return Common::Error(Common::kUnsupportedGameidError, "The Alida engine does not yet execute MetaCard scripts");
 	}

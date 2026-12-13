@@ -21,11 +21,14 @@
 #ifndef ALIDA_MEDIA_H
 #define ALIDA_MEDIA_H
 
+#include "alida/projector.h"
+
 namespace Audio {
 class AudioStream;
 }
 namespace Common {
 class FSNode;
+class SeekableReadStream;
 }
 namespace Video {
 class QuickTimeDecoder;
@@ -40,6 +43,7 @@ enum {
 Audio::AudioStream *openSound(const Common::FSNode &file);
 bool openMovie(const Common::FSNode &file, Video::QuickTimeDecoder &decoder);
 bool verifyMedia(const Common::FSNode &root);
+bool verifyEmbeddedImages(Common::SeekableReadStream &file, const Common::Array<ControlRecord> &controls);
 
 } // namespace Alida
 

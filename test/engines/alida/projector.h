@@ -108,6 +108,31 @@ public:
 		TS_ASSERT_EQUALS(controlOffset, -1);
 	}
 
+	void testReadsGroupContainingEmbeddedImage() {
+		byte data[96] = {};
+		data[0] = 5; // Group, empty record header
+		WRITE_BE_UINT32(data + 1, 100);
+		data[25] = 14; // Image
+		WRITE_BE_UINT32(data + 26, 101);
+		WRITE_BE_UINT32(data + 32, 3u << 17);
+		WRITE_BE_UINT32(data + 50, 4);
+		data[54] = 137;
+		data[66] = 6; // Group end
+		data[67] = 3; // Substack follows
+
+		Common::MemoryReadStream stream(data, sizeof(data));
+		Common::Array<Alida::ControlRecord> controls;
+		TS_ASSERT(Alida::readControls(stream, 0, controls));
+		TS_ASSERT_EQUALS(controls.size(), 2U);
+		if (controls.size() == 2) {
+			TS_ASSERT_EQUALS(controls[0].parentIndex, -1);
+			TS_ASSERT_EQUALS(controls[1].parentIndex, 0);
+			TS_ASSERT_EQUALS(controls[1].object.id, 101U);
+			TS_ASSERT_EQUALS(controls[1].imageOffset, 54);
+			TS_ASSERT_EQUALS(controls[1].imageSize, 4U);
+		}
+	}
+
 	void testReadsOverlayWithLongScript() {
 		byte data[1024];
 		makeProjector(data);

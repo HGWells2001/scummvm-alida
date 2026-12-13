@@ -81,7 +81,9 @@ $verified = Invoke-ScummVM 'verify-data' @(
 )
 if ($verified -notmatch '120548 script bytes, 76 handlers' -or
     $verified -notmatch 'read 740 cards and 5891 control references' -or
-    [regex]::Matches($verified, '(?m)^Alida: decoded ').Count -ne 11) {
+    $verified -notmatch 'read 3692 controls; 0 card control references unresolved' -or
+    $verified -notmatch 'decoded 96 embedded images' -or
+    [regex]::Matches($verified, '(?m)^Alida: decoded (?:Alida Game|Alida V)/').Count -ne 11) {
     throw "The projector, cards or media did not match the reference DVD. See $($run.FullName)."
 }
-Write-Output "DVD detection, launcher registration, 740 cards and 11 media checks passed. Logs in $($run.FullName)."
+Write-Output "DVD detection, launcher registration, 740 cards, 3692 controls, 96 embedded images and 11 external media checks passed. Logs in $($run.FullName)."

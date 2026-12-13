@@ -34,6 +34,7 @@ namespace Alida {
 struct ObjectHeader {
 	uint32 id = 0;
 	uint32 flags = 0;
+	uint16 colorCount = 0;
 	Common::String name;
 	Common::Rect bounds;
 	Common::String script;
@@ -51,12 +52,34 @@ struct CardRecord {
 	Common::Array<uint32> controlIds;
 };
 
+enum class ControlKind : byte {
+	Group = 5,
+	Button = 8,
+	Field = 10,
+	Image = 14,
+	Graphic = 18,
+	Player = 23
+};
+
+struct ControlRecord {
+	ObjectHeader object;
+	ControlKind kind = ControlKind::Group;
+	int parentIndex = -1;
+	int64 offset = 0;
+	Common::String mediaPath;
+	int64 imageOffset = 0;
+	uint32 imageSize = 0;
+};
+
 // Reads the root object of an unencrypted MetaCard 2.4 Windows projector.
 bool readProjector(Common::SeekableReadStream &file, StackHeader &header);
 
 // Reads the consecutive card records before the root stack's control data.
 bool readCards(Common::SeekableReadStream &file, const StackHeader &stack,
                Common::Array<CardRecord> &cards, int64 &controlOffset);
+
+// Reads the controls and group hierarchy of the root stack.
+bool readControls(Common::SeekableReadStream &file, int64 offset, Common::Array<ControlRecord> &controls);
 
 } // namespace Alida
 
