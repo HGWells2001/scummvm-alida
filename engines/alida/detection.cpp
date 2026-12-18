@@ -62,7 +62,9 @@ static const DebugChannelDef debugChannels[] = {
 	{kDebugVerifyBud, "verifybud", "Check the eight controls for raising the original Bud mechanism"},
 	{kDebugVerifyMenus, "verifymenus", "Check the original menus and ScummVM slot dialogs"},
 	{kDebugVerifyVaultFinales, "verifyvaultfinales", "Check the two endings that start with the central vault unlocked"},
+	{kDebugVerifyAlphabeter, "verifyalphabeter", "Check the original timed Alphabeter clue decoder"},
 	{kDebugVerifyLibrary, "verifylibrary", "Open and decode every external DVD movie, AIFF and still image"},
+	{kDebugVerifyMovieSkip, "verifymovieskip", "Check that a left click skips an opening movie during playback"},
 	DEBUG_CHANNEL_END
 };
 

@@ -147,6 +147,16 @@ void PlayerPlayback::stop() {
 	_control.playing = false;
 }
 
+bool PlayerPlayback::skipMovie() {
+	if (!_control.playing || !_movie || !_frame || _control.looping || _control.playSelection)
+		return false;
+	_control.currentTime = _movie->getDuration().totalNumberOfFrames();
+	stop();
+	debug(1, "Alida: skipped '%s' on left click after %u frames",
+	      Common::Path(_control.mediaPath, '/').getLastComponent().toString('/').c_str(), _frameCount);
+	return true;
+}
+
 bool PlayerPlayback::update() {
 	if (!_control.playing)
 		return false;

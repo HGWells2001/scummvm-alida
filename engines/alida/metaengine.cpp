@@ -160,7 +160,7 @@ public:
 		                         debugChannelSet(-1, kDebugVerifyConal) || debugChannelSet(-1, kDebugVerifyTurret) ||
 		                         debugChannelSet(-1, kDebugVerifyPrisonEnding) || debugChannelSet(-1, kDebugVerifyExactSave) ||
 		                         debugChannelSet(-1, kDebugVerifyBud) || debugChannelSet(-1, kDebugVerifyMenus) ||
-		                         debugChannelSet(-1, kDebugVerifyVaultFinales);
+		                         debugChannelSet(-1, kDebugVerifyVaultFinales) || debugChannelSet(-1, kDebugVerifyAlphabeter);
 		const bool verifyIntro = debugChannelSet(-1, kDebugVerifyIntro) || verifyRoute || debugChannelSet(-1, kDebugVerifySave);
 		const bool verifyLoad = debugChannelSet(-1, kDebugVerifyLoad) ||
 		                        (verifyRoute && ConfMan.hasKey("save_slot") && ConfMan.getInt("save_slot") >= 0);

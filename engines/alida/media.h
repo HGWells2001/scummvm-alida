@@ -56,7 +56,9 @@ enum {
 	kDebugVerifyBud = 12,
 	kDebugVerifyMenus = 13,
 	kDebugVerifyVaultFinales = 14,
-	kDebugVerifyLibrary = 16
+	kDebugVerifyAlphabeter = 15,
+	kDebugVerifyLibrary = 16,
+	kDebugVerifyMovieSkip = 17
 };
 
 Audio::RewindableAudioStream *openSound(const Common::FSNode &file);
@@ -72,10 +74,12 @@ public:
 
 	bool start(const Common::FSNode &file, bool restoring = false);
 	void stop();
+	bool skipMovie();
 	bool update();
 	void updateVolume();
 	uint32 position() const;
 	const Graphics::Surface *frame() const { return _frame; }
+	void discardFrame() { _frame = nullptr; }
 	const ControlRecord &control() const { return _control; }
 
 private:

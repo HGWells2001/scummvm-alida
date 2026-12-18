@@ -25,6 +25,7 @@
 #include "common/debug.h"
 #include "common/events.h"
 #include "common/fs.h"
+#include "common/hashmap.h"
 #include "common/memstream.h"
 #include "common/ptr.h"
 #include "common/random.h"
@@ -191,28 +192,43 @@ bool parseCoordinates(const Common::String &value, int *coordinates, uint count)
 	return true;
 }
 
+bool isCursorImage(const ControlRecord &control) {
+	static const uint32 cursorIds[] = {1008, 1009, 1010, 1026, 1049, 1050, 1102, 1109, 1143, 1144, 1918, 1919, 3674};
+	if (control.kind != ControlKind::Image || !control.imageSize)
+		return false;
+	for (uint32 id : cursorIds) {
+		if (control.object.id == id)
+			return true;
+	}
+	return false;
+}
+
+struct CursorImage {
+	Image::PNGDecoder image;
+	Common::Point hotspot;
+};
+
 class CursorScope {
 public:
-	CursorScope() : _visible(CursorMan.showMouse(true)) {}
+	CursorScope() : _visible(CursorMan.isVisible()) {
+		CursorMan.setDefaultArrowCursor(true);
+	}
 	~CursorScope() {
-		if (_installed)
-			CursorMan.popCursor();
+		CursorMan.popCursor();
+		CursorMan.popCursorPalette();
 		CursorMan.showMouse(_visible);
 	}
 
-	void select(const Graphics::Surface &surface, const Common::Point &hotspot) {
-		// The PNG decoder supplies alpha for the DVD's transparent cursors.
-		if (!_installed) {
-			CursorMan.pushCursor(surface, hotspot.x, hotspot.y, 0);
-			_installed = true;
-		} else {
-			CursorMan.replaceCursor(surface, hotspot.x, hotspot.y, 0);
-		}
+	bool changeRequested(const Common::String &selection) {
+		if (_selection == selection)
+			return false;
+		_selection = selection;
+		return true;
 	}
 
 private:
 	bool _visible;
-	bool _installed = false;
+	Common::String _selection;
 };
 
 class BootstrapHost : public ScriptHost, public SaveGameSession {
@@ -238,8 +254,10 @@ public:
 	bool askFile(const Common::String &prompt, Common::String &path) override;
 	bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
 	                  Common::String &value) override;
-	bool sendMessage(uint script, const Common::String &target, const Common::String &message, uint ticks) override;
+	bool sendMessage(uint script, const Common::String &target, const Common::String &message,
+	                 uint ticks, uint32 &pendingId) override;
 	bool waitTicks(uint ticks) override;
+	bool bypassWaitUntil(const Common::String &condition) const override;
 	bool runCommand(uint script, const Common::String &name, const Common::Array<Common::String> &arguments) override;
 
 	MessageResult start(ScriptError &error);
@@ -275,6 +293,7 @@ public:
 	bool verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyGoodEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyVaultFinales(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyAlphabeter(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyExactSave(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyBud(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyBudShaft(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
@@ -283,6 +302,7 @@ public:
 	bool verifyPlanetFlyer(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackAndLift(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyMangroveTables(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyMangroveDoorView(uint hut, Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyJackObservatory(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder, Common::Point &hotspot) const;
 
@@ -358,7 +378,7 @@ private:
 	bool scriptId(const ObjectHeader &object, uint &id);
 	bool cardMessage(const Common::String &message);
 	bool go(const Common::String &destination);
-	void visibleControls(Common::Array<uint> &order, int parent) const;
+	void visibleControls(Common::Array<uint> &order, int parent, bool includeVideoLayers = false) const;
 	bool isMenuButton(const ControlRecord &control) const;
 	bool openMenu(int target, ScriptError &error);
 	bool selectMenuItem(int target, uint line, const Common::String &label, ScriptError &error);
@@ -374,11 +394,13 @@ private:
 	bool enterFlyerCode(const char *state, const char *solution, ScriptError &error);
 	bool verifySelector(uint house, uint position, uint target, ScriptError &error);
 	bool verifyLogbook(ScriptError &error);
+	bool verifyWharfView(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool verifyPioneerMovieReplacement(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
+	bool setFretSelectors(const Common::String &solution, ScriptError &error);
+	bool verifyFretCodeClue(ScriptError &error);
 	bool armVault(const char *state, ScriptError &error);
 	bool approachFinalVaults(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
 	bool verifyBalconyEnding(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error);
-	bool setFretSelectors(const Common::String &solution, ScriptError &error);
-	bool verifyFretCodeClue(ScriptError &error);
 	bool verifySaveRoundtrip(int slot, const char *destination, ScriptError &error, bool legacy = true);
 	bool canSaveGame() const override;
 	bool canLoadGame() const override;
@@ -391,6 +413,13 @@ private:
 	bool refreshFrame(ScriptError &error);
 	bool playVisualEffect(const Common::String &command);
 	void presentFrame(const Graphics::ManagedSurface &frame);
+	void updateCursor();
+	void presentCursor();
+	void initDisplay(uint width, uint height, const Graphics::PixelFormat &format);
+	Common::String cursorSelection() const;
+	void discardStoppedVideoFrames();
+	void replaceStoppedMovieWithImage(const ControlRecord &image, const Common::String &filename);
+	bool openingPictureMatches(const Graphics::ManagedSurface &frame) const;
 	bool drawImageLayer(Graphics::ManagedSurface &frame, const ControlRecord &control, Common::SeekableReadStream &projector,
 	                    uint &drawn, ScriptError &error);
 	PlayerPlayback *playback(const ControlRecord &control) const;
@@ -399,7 +428,9 @@ private:
 	bool startPlayer(ControlRecord &control, bool restoring = false);
 	void resetPlayer(ControlRecord &control);
 	bool updatePlayers();
-	void pumpWaitEvents();
+	bool consumeMovieClick(const Common::Event &event);
+	bool pumpWaitEvents(PlayerPlayback *transition = nullptr);
+	void playMangroveTransition();
 	bool nextEvent(Common::Event &event);
 	bool resolveProperty(uint script, const Common::String &ref, Common::String &property, ObjectHeader *&object,
 	                     ControlRecord *&control);
@@ -451,7 +482,13 @@ private:
 	Common::Point _pointerPosition;
 	Common::RandomSource _randomSource{"alida"};
 	bool _present = false;
+	Common::ScopedPtr<CursorScope> _cursor;
+	Common::HashMap<Common::String, Common::SharedPtr<CursorImage>> _cursorImages;
+	bool _checkOpeningPicture = false;
+	bool _verifiedOpeningPicture = false;
 	bool _probeAltKey = false;
+	bool _skippedTemporaryMovie = false;
+	bool _eatSkipRelease = false;
 	bool _saveFileOpen = false;
 	bool _legacyVerificationSave = false;
 	uint32 _tickOffset = 0;
@@ -573,7 +610,8 @@ bool BootstrapHost::resolveMessageTarget(const Common::String &ref, StackPositio
 	return controlPath(position, parent, path);
 }
 
-bool BootstrapHost::sendMessage(uint script, const Common::String &target, const Common::String &message, uint ticks) {
+bool BootstrapHost::sendMessage(uint script, const Common::String &target, const Common::String &message,
+                                uint ticks, uint32 &pendingId) {
 	StackPosition position = _messagePosition.stack ? _messagePosition : StackPosition{_currentStack, _currentCard};
 	Common::Array<uint> path;
 	if (target.equalsIgnoreCase("me")) {
@@ -597,7 +635,8 @@ bool BootstrapHost::sendMessage(uint script, const Common::String &target, const
 	if (!ticks)
 		return dispatch(path, position, message);
 
-	_pending.push_back(PendingMessage{_system.getMillis() + milliseconds(ticks), _nextPendingId++, position, path, message});
+	pendingId = _nextPendingId++;
+	_pending.push_back(PendingMessage{_system.getMillis() + milliseconds(ticks), pendingId, position, path, message});
 	return true;
 }
 
@@ -631,6 +670,7 @@ bool BootstrapHost::closeStack(const Common::String &target) {
 	}
 	const StackPosition previous = _stackHistory.back();
 	_stackHistory.pop_back();
+	discardStoppedVideoFrames();
 	_currentStack = previous.stack;
 	_currentCard = previous.card;
 	_openedCard = true;
@@ -685,6 +725,11 @@ bool BootstrapHost::go(const Common::String &destination) {
 	if (ok) {
 		if (switchingStack)
 			_stackHistory.push_back(previous);
+		if (!switchingStack && activeCard() == "mangrovesEntrySecond" &&
+		    stack->cards[card].object.name.equalsIgnoreCase("mangrovesEntryThird") && _runtime.global("spun") == "3")
+			playMangroveTransition();
+		if (switchingStack || card != _currentCard)
+			discardStoppedVideoFrames();
 		_currentStack = stack;
 		_currentCard = card;
 		ok = (!switchingStack || cardMessage("preOpenStack")) &&
@@ -736,12 +781,21 @@ bool BootstrapHost::resolveProperty(uint script, const Common::String &ref, Comm
 	}
 
 	object = &stack->header.object;
+	uint card = stack == _currentStack ? _currentCard : (stack == _messagePosition.stack ? _messagePosition.card : 0);
+	if (index > 0 && readSelector(parts[index], terminal) && terminal.kind.equalsIgnoreCase("card")) {
+		const int found = findCard(*stack, terminal);
+		if (found < 0)
+			return false;
+		card = found;
+		object = &stack->cards[card].object;
+		--index;
+	}
+
 	int parent = -1;
 	for (; index > 0; --index) {
 		Selector selector;
 		if (!readSelector(parts[index], selector) || !canSelect(selector))
 			return false;
-		const uint card = stack == _currentStack ? _currentCard : (stack == _messagePosition.stack ? _messagePosition.card : 0);
 		parent = findControl(*stack, card, parent, selector);
 		if (parent < 0)
 			return false;
@@ -972,9 +1026,14 @@ bool BootstrapHost::setProperty(uint script, const Common::String &ref, const Co
 		}
 		if (property.equalsIgnoreCase("filename") &&
 		    (control->kind == ControlKind::Image || control->kind == ControlKind::Player)) {
+			if (_skippedTemporaryMovie && control->kind == ControlKind::Image &&
+			    control->object.name.equalsIgnoreCase("subtitles") && !value.empty())
+				return true;
 			if (control->kind == ControlKind::Player) {
 				resetPlayer(*control);
 				control->currentTime = 0;
+			} else {
+				replaceStoppedMovieWithImage(*control, value);
 			}
 			control->mediaPath = value;
 			return true;
@@ -1682,6 +1741,11 @@ bool BootstrapHost::callFunction(uint script, const Common::String &name,
 	return false;
 }
 
+bool BootstrapHost::bypassWaitUntil(const Common::String &condition) const {
+	// The DVD advances the JPEG subtitle cues using elapsed script ticks.
+	return _skippedTemporaryMovie && condition.hasPrefixIgnoreCase("the ticks - sTicks > item subIndex of ");
+}
+
 bool BootstrapHost::waitTicks(uint ticks) {
 	const uint32 deadline = _system.getMillis() + milliseconds(ticks);
 	bool dirty = true;
@@ -1690,7 +1754,8 @@ bool BootstrapHost::waitTicks(uint ticks) {
 		if (dirty && !refreshFrame(_eventError))
 			return false;
 		dirty = false;
-		pumpWaitEvents();
+		if (pumpWaitEvents())
+			presentCursor();
 		if (_quit || _system.getEventManager()->shouldQuit())
 			return false;
 
@@ -1720,7 +1785,11 @@ bool BootstrapHost::startPlayer(ControlRecord &control, bool restoring) {
 		player = created.get();
 		_players.push_back(created);
 	}
-	return player->start(file, restoring);
+	if (!player->start(file, restoring))
+		return false;
+	if (control.object.name.equalsIgnoreCase("tempMovie"))
+		_skippedTemporaryMovie = false;
+	return true;
 }
 
 void BootstrapHost::resetPlayer(ControlRecord &control) {
@@ -1733,6 +1802,40 @@ void BootstrapHost::resetPlayer(ControlRecord &control) {
 	control.playing = false;
 }
 
+void BootstrapHost::discardStoppedVideoFrames() {
+	// Shared players keep their last decoded picture on the outgoing card.
+	for (const Common::SharedPtr<PlayerPlayback> &player : _players) {
+		if (!player->control().playing)
+			player->discardFrame();
+	}
+}
+
+void BootstrapHost::replaceStoppedMovieWithImage(const ControlRecord &image, const Common::String &filename) {
+	if (image.parentIndex >= 0 || !(image.object.flags & (1u << 11)) ||
+	    image.object.name.equalsIgnoreCase("subtitles"))
+		return;
+	const Common::Array<uint32> &layers = _currentStack->cards[_currentCard].controlIds;
+	if (Common::find(layers.begin(), layers.end(), image.object.id) == layers.end())
+		return;
+
+	for (const Common::SharedPtr<PlayerPlayback> &player : _players) {
+		const ControlRecord &control = player->control();
+		if (control.playing || !player->frame())
+			continue;
+		const bool replacesWater = control.object.name.equalsIgnoreCase("waterMovie") &&
+		                           image.object.name.equalsIgnoreCase("rct") && !filename.empty() &&
+		                           !image.mediaPath.equalsIgnoreCase(filename);
+		if (!replacesWater && !control.object.name.equalsIgnoreCase("tempMovie"))
+			continue;
+		Common::Rect covered = control.object.bounds;
+		const Common::Rect &stackBounds = _currentStack->header.object.bounds;
+		covered.clip(stackBounds.width(), stackBounds.height());
+		// The stopped frame stays useful until a new still covers its rectangle.
+		if (image.object.bounds.contains(covered))
+			player->discardFrame();
+	}
+}
+
 bool BootstrapHost::updatePlayers() {
 	bool dirty = false;
 	for (const Common::SharedPtr<PlayerPlayback> &player : _players)
@@ -1740,7 +1843,62 @@ bool BootstrapHost::updatePlayers() {
 	return dirty;
 }
 
-void BootstrapHost::pumpWaitEvents() {
+bool BootstrapHost::consumeMovieClick(const Common::Event &event) {
+	if (event.type == Common::EVENT_LBUTTONUP && _eatSkipRelease) {
+		_eatSkipRelease = false;
+		return true;
+	}
+	if (event.type != Common::EVENT_LBUTTONDOWN)
+		return false;
+	for (const Common::SharedPtr<PlayerPlayback> &player : _players) {
+		if (player->control().object.name.equalsIgnoreCase("tempMovie") && player->skipMovie()) {
+			_skippedTemporaryMovie = true;
+			_eatSkipRelease = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+void BootstrapHost::playMangroveTransition() {
+	if (!_frame || !ConfMan.hasKey("alida_mangroves_transition"))
+		return;
+	const Common::FSNode file(ConfMan.getPath("alida_mangroves_transition"));
+	if (!file.exists() || file.isDirectory())
+		return;
+
+	ControlRecord control;
+	control.object.name = "mangrovesTransition";
+	control.kind = ControlKind::Player;
+	control.mediaPath = file.getPath().toString('/');
+	PlayerPlayback movie(*_system.getMixer(), control);
+	if (!movie.start(file))
+		return;
+
+	uint frames = 0;
+	while (control.playing && !_quit) {
+		if (movie.update()) {
+			const Graphics::Surface &picture = *movie.frame();
+			_frame->blitFrom(picture, Common::Rect(picture.w, picture.h), Common::Rect(_frame->w, _frame->h));
+			presentFrame(*_frame);
+			if (++frames == 1 && debugChannelSet(-1, kDebugVerifyMovieSkip)) {
+				Common::Event click;
+				click.mouse = _pointerPosition;
+				click.type = Common::EVENT_LBUTTONDOWN;
+				_system.getEventManager()->pushEvent(click);
+				click.type = Common::EVENT_LBUTTONUP;
+				_system.getEventManager()->pushEvent(click);
+			}
+		}
+		if (pumpWaitEvents(&movie))
+			presentCursor();
+		_system.delayMillis(5);
+	}
+	debug(1, "Alida: showed %u frames of the custom Mangrove walk", frames);
+}
+
+bool BootstrapHost::pumpWaitEvents(PlayerPlayback *transition) {
+	bool pointerMoved = false;
 	Common::Event event;
 	while (_system.getEventManager()->pollEvent(event)) {
 		if (event.type == Common::EVENT_QUIT || event.type == Common::EVENT_RETURN_TO_LAUNCHER) {
@@ -1748,14 +1906,23 @@ void BootstrapHost::pumpWaitEvents() {
 			continue;
 		}
 		if (event.type == Common::EVENT_MOUSEMOVE || event.type == Common::EVENT_LBUTTONDOWN ||
-		    event.type == Common::EVENT_LBUTTONUP)
+		    event.type == Common::EVENT_LBUTTONUP) {
+			pointerMoved = pointerMoved || event.type == Common::EVENT_MOUSEMOVE || _pointerPosition != event.mouse;
 			_pointerPosition = event.mouse;
+		}
+		if (transition && event.type == Common::EVENT_LBUTTONDOWN && transition->skipMovie()) {
+			_eatSkipRelease = true;
+			continue;
+		}
+		if (consumeMovieClick(event))
+			continue;
 		if (event.type == Common::EVENT_MOUSEMOVE && !_queuedInput.empty() &&
 		    _queuedInput.back().type == Common::EVENT_MOUSEMOVE)
 			_queuedInput.back() = event;
 		else
 			_queuedInput.push_back(event);
 	}
+	return pointerMoved;
 }
 
 bool BootstrapHost::nextEvent(Common::Event &event) {
@@ -1825,7 +1992,7 @@ bool BootstrapHost::runCommand(uint script, const Common::String &name, const Co
 	return false;
 }
 
-void BootstrapHost::visibleControls(Common::Array<uint> &order, int parent) const {
+void BootstrapHost::visibleControls(Common::Array<uint> &order, int parent, bool includeVideoLayers) const {
 	if (parent < 0) {
 		const Common::Array<uint32> &layers = _currentStack->cards[_currentCard].controlIds;
 		for (uint32 id : layers) {
@@ -1835,7 +2002,11 @@ void BootstrapHost::visibleControls(Common::Array<uint> &order, int parent) cons
 					if (control.object.flags & (1u << 11)) {
 						order.push_back(i);
 						if (control.kind == ControlKind::Group)
-							visibleControls(order, i);
+							visibleControls(order, i, includeVideoLayers);
+					} else if (includeVideoLayers && control.kind == ControlKind::Group &&
+					           control.object.name.equalsIgnoreCase("ambienceGroup")) {
+						// The DVD stores its native video players in this hidden group.
+						visibleControls(order, i, true);
 					}
 					break;
 				}
@@ -1850,8 +2021,75 @@ void BootstrapHost::visibleControls(Common::Array<uint> &order, int parent) cons
 			continue;
 		order.push_back(i);
 		if (control.kind == ControlKind::Group)
-			visibleControls(order, i);
+			visibleControls(order, i, includeVideoLayers);
 	}
+}
+
+// The DVD authoring rectangles differ from the source windows of these animations.
+bool mangroveWaterOrigin(const ControlRecord &control, const Graphics::Surface &image, Common::Point &origin) {
+	if (!control.object.name.equalsIgnoreCase("waterMovie"))
+		return false;
+	const Common::String filename = Common::Path(control.mediaPath, '/').getLastComponent().toString('/');
+	const char *const prefix = "mangroves";
+	const char *const suffix = " wani.mov";
+	if (!filename.hasPrefixIgnoreCase(prefix))
+		return false;
+	if (image.w == 640 && image.h == 440 && control.object.bounds.left == 0 && control.object.bounds.top == 0) {
+		origin = Common::Point();
+		return true;
+	}
+	if (!filename.hasSuffixIgnoreCase(suffix))
+		return false;
+	const Common::String view = filename.substr(strlen(prefix), filename.size() - strlen(prefix) - strlen(suffix));
+	// Offsets in the 640 x 440 panorama, measured against the corresponding DVD stills.
+	static const struct {
+		const char *view;
+		int16 x, y;
+	} placements[] = {
+		{"EntryFirst2", 286, 284},
+		{"EntryFirst3", 0, 224},
+		{"EntryFirst4", 0, 247},
+		{"EntrySecond1", 0, 252},
+		{"EntrySecond2", -1, 265},
+		{"EntrySecond3", -1, 227},
+		{"EntrySecond4", 0, 236},
+		{"EntryThird1", 0, 240},
+		{"EntryThird2", -1, 240},
+		{"EntryThird3", -1, 220},
+		{"EntryThird4", 0, 236},
+		{"Hut1-2", 123, 234},
+		{"Hut1-3", 50, 222},
+		{"Hut1-4", 0, 224},
+		{"Hut2-2", 124, 240},
+		{"Hut2-3", 50, 234},
+		{"Hut2-4", -1, 224},
+		{"Hut3-2", 122, 223},
+		{"Hut3-3", 51, 225},
+		{"Hut3-4", 0, 242},
+		{"Hut4-2", 123, 241},
+		{"Hut4-3", 47, 234},
+		{"Hut4-4", -1, 233},
+		{"JackDoor1", 0, 229},
+		{"JackDoor2", 0, 238},
+		{"JackDoor4", 18, 229},
+		{"WalkFirst1", 0, 235},
+		{"WalkFirst2", 0, 241},
+		{"WalkFirst3", -1, 224},
+		{"WalkSecond1", -1, 232},
+		{"WalkSecond2", 0, 243},
+		{"WalkSecond3", -1, 223},
+		{"WalkTwelfth1", 0, 242},
+		{"WalkTwelfth2", 0, 244},
+		{"WalkTwelfth3", 0, 223},
+		{"WalkTwelfth4", 0, 242},
+	};
+	for (const auto &placement : placements) {
+		if (view.equalsIgnoreCase(placement.view)) {
+			origin = Common::Point(placement.x, placement.y);
+			return true;
+		}
+	}
+	return false;
 }
 
 bool BootstrapHost::drawPlayerFrame(Graphics::ManagedSurface &frame, const ControlRecord &control, bool playingOnly) const {
@@ -1861,7 +2099,11 @@ bool BootstrapHost::drawPlayerFrame(Graphics::ManagedSurface &frame, const Contr
 	if (!player || !player->frame())
 		return false;
 	const Graphics::Surface &image = *player->frame();
-	frame.blitFrom(image, Common::Rect(image.w, image.h), control.object.bounds);
+	Common::Point origin;
+	if (mangroveWaterOrigin(control, image, origin))
+		frame.blitFrom(image, origin);
+	else
+		frame.blitFrom(image, Common::Rect(image.w, image.h), control.object.bounds);
 	return true;
 }
 
@@ -2002,7 +2244,7 @@ bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableRea
 	frame.clear(frame.format.RGBToColor(0, 0, 0));
 	drawn = 0;
 	Common::Array<uint> order;
-	visibleControls(order, -1);
+	visibleControls(order, -1, true);
 	for (uint index : order) {
 		const ControlRecord &control = _currentStack->controls[index];
 		if (control.kind == ControlKind::Player) {
@@ -2020,7 +2262,7 @@ bool BootstrapHost::compose(Graphics::ManagedSurface &frame, Common::SeekableRea
 				                 rect.left, rect.top + (rect.height() - font->getFontHeight()) / 2, rect.width(),
 				                 frame.format.RGBToColor(0, 0, 0), Graphics::kTextAlignCenter);
 		}
-		if (control.kind != ControlKind::Image || control.object.bounds.isEmpty())
+		if (control.kind != ControlKind::Image || control.object.bounds.isEmpty() || isCursorImage(control))
 			continue;
 
 		if (!drawImageLayer(frame, control, projector, drawn, error))
@@ -2087,17 +2329,19 @@ bool BootstrapHost::pointerMessage(int control, const Common::String &message, S
 	return true;
 }
 
+Common::String BootstrapHost::cursorSelection() const {
+	const Common::String selection = _settings.getValOrDefault("cursor");
+	return selection.empty() ? _settings.getValOrDefault("defaultCursor", "arrow") : selection;
+}
+
 bool BootstrapHost::readCursor(Common::SeekableReadStream &projector, Image::PNGDecoder &decoder,
                                Common::Point &hotspot) const {
-	Common::String value = _settings.getValOrDefault("cursor");
-	if (value.empty())
-		value = _settings.getValOrDefault("defaultCursor");
 	int id;
-	if (!parseCoordinate(value, id) || id < 0)
+	if (!parseCoordinate(cursorSelection(), id) || id < 0)
 		return false;
 
-	for (const ControlRecord &control : _currentStack->controls) {
-		if (control.object.id != (uint)id || control.kind != ControlKind::Image || !control.imageSize)
+	for (const ControlRecord &control : _mainStack.controls) {
+		if (control.object.id != (uint)id || !isCursorImage(control))
 			continue;
 
 		Common::SeekableSubReadStream source(&projector, control.imageOffset,
@@ -2362,14 +2606,50 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		return false;
 	}
 	const bool verifySaveOnly = debugChannelSet(-1, kDebugVerifySave);
+	if (verifySaveOnly) {
+		initDisplay(frame.w, frame.h, frame.format);
+		_cursor.reset(new CursorScope());
+		_present = true;
+	}
 	const bool skipCinematics = debugChannelSet(-1, kDebugVerifyRoute);
 	if (skipCinematics)
 		debug(1, "Alida: route diagnostics use the original Alt-key cinematics skips");
+	class OpeningClick : public Common::EventSource {
+	public:
+		explicit OpeningClick(const bool &openingVisible) : _openingVisible(openingVisible) {}
+		bool pollEvent(Common::Event &event) override {
+			if (!_openingVisible || _emitted == 2)
+				return false;
+			event.type = _emitted++ ? Common::EVENT_LBUTTONUP : Common::EVENT_LBUTTONDOWN;
+			event.mouse = Common::Point(320, 220);
+			return true;
+		}
+		bool allowMapping() const override { return false; }
+	private:
+		const bool &_openingVisible;
+		int _emitted = 0;
+	} openingClick(_verifiedOpeningPicture);
+	const bool verifyClickSkip = debugChannelSet(-1, kDebugVerifyMovieSkip);
+	Common::EventDispatcher *dispatcher = _system.getEventManager()->getEventDispatcher();
+	if (verifyClickSkip)
+		dispatcher->registerSource(&openingClick, false);
 	_probeAltKey = skipCinematics;
+	_checkOpeningPicture = !skipCinematics;
 	const bool started = clickControl("Done", "mouseDown", error);
+	if (verifyClickSkip)
+		dispatcher->unregisterSource(&openingClick);
 	_probeAltKey = false;
+	_checkOpeningPicture = false;
 	if (!started)
 		return false;
+	if (!skipCinematics && !_verifiedOpeningPicture) {
+		error.message = "The opening movie decoded but its picture was not composed on screen";
+		return false;
+	}
+	if (verifyClickSkip && (!_skippedTemporaryMovie || _eatSkipRelease)) {
+		error.message = "The opening did not consume both halves of the movie-skip click";
+		return false;
+	}
 	debug(1, "Alida: opening sequence reached card '%s'", activeCard().c_str());
 	if (activeCard() != "wharfSouth") {
 		error.message = "The opening sequence did not reach the wharf card";
@@ -2390,7 +2670,7 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	}
 	debug(1, "Alida: ran the first wharf idle message");
 	if (verifySaveOnly)
-		return verifySaveRoundtrip(1, "wharfSouth", error);
+		return verifyWharfView(frame, projector, error) && verifySaveRoundtrip(1, "wharfSouth", error);
 	if (!clickControl("left", "mouseUp", error))
 		return false;
 	if (_runtime.global("spun") != "20" || !compose(frame, projector, drawn, error)) {
@@ -2482,7 +2762,7 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 	if (!compose(frame, projector, drawn, error))
 		return false;
 	debug(1, "Alida: advanced Pioneer house 2's selector and composed %u image or video layers", drawn);
-	if (!verifySelector(2, 2, 1, error))
+	if (!verifyPioneerMovieReplacement(frame, projector, error) || !verifySelector(2, 2, 1, error))
 		return false;
 	debug(1, "Alida: cycled Pioneer house 2's selector back to position 1");
 	if (!clickControl("pickUpRod", "mouseDown", error))
@@ -2499,6 +2779,46 @@ bool BootstrapHost::verifyNewGame(Graphics::ManagedSurface &frame, Common::Seeka
 		return false;
 	debug(1, "Alida: set Pioneer house 1's selector and retained the rod, with %u image or video layers", drawn);
 	return verifyPioneerSelectors(frame, projector, error);
+}
+
+bool BootstrapHost::verifyPioneerMovieReplacement(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector,
+                                                   ScriptError &error) {
+	const auto matchesStill = [&](const char *name) {
+		Selector image;
+		image.kind = "image";
+		image.key = name;
+		const int index = findControl(*_currentStack, _currentCard, -1, image);
+		if (index < 0)
+			return false;
+		const ControlRecord &control = _currentStack->controls[index];
+		const Image::ImageDecoder *still = loadImage(control, projector);
+		uint drawn;
+		if (!still || !compose(frame, projector, drawn, error))
+			return false;
+		const Graphics::Surface &source = *still->getSurface();
+		const Common::Rect &bounds = control.object.bounds;
+		// Sample within the rectangle of selector21.mov in both views.
+		const Common::Point samples[] = {{200, 39}, {385, 125}, {215, 260}, {331, 214}};
+		for (const Common::Point &point : samples) {
+			byte r, g, b, actualR, actualG, actualB;
+			source.format.colorToRGB(source.getPixel(point.x - bounds.left, point.y - bounds.top), r, g, b);
+			frame.format.colorToRGB(frame.getPixel(point.x, point.y), actualR, actualG, actualB);
+			if (r != actualR || g != actualG || b != actualB)
+				return false;
+		}
+		return true;
+	};
+
+	if (!matchesStill("selector") ||
+	    !followHotspots({"right"}, "pioneerHouse2Selctr", error) || !matchesStill("rct")) {
+		if (error.message.empty())
+			error.message = "A stopped selector movie still covered the Pioneer panorama";
+		return false;
+	}
+	if (!followHotspots({"left"}, "pioneerHouse2Selctr", error) || _runtime.global("spun") != "1")
+		return false;
+	debug(1, "Alida: the stopped Pioneer selector movie is absent from both panoramas");
+	return true;
 }
 
 bool BootstrapHost::verifyPioneerSelectors(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
@@ -2999,7 +3319,7 @@ bool BootstrapHost::leavePegheadController(const char *destination, ScriptError 
 bool BootstrapHost::verifyMenus(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	_frame = &frame;
 	_displayProjector = &projector;
-	initGraphics(frame.w, frame.h, &frame.format);
+	initDisplay(frame.w, frame.h, frame.format);
 
 	class ChooserCancel : public Common::EventSource {
 	public:
@@ -3193,6 +3513,74 @@ bool BootstrapHost::verifyPeghead(Graphics::ManagedSurface &frame, Common::Seeka
 		return false;
 	debug(1, "Alida: set the original Peghead controllers and composed %u image or video layers", drawn);
 	return verifySaveRoundtrip(9, "GibsMill-trunner", error);
+}
+
+bool BootstrapHost::verifyAlphabeter(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
+	_frame = &frame;
+	_displayProjector = &projector;
+	// Enter the rune panel from the same orientation as the Water House approach.
+	_runtime.setGlobal("spun", "2");
+	if (!go("card \"alphabeter\"") || !followHotspots({"right"}, "alphabeter", error) ||
+	    !clickControl("railButton", "mouseDown", error))
+		return false;
+	if (activeCard() != "alphabeter interact" || _runtime.global("alphaComb") != "000000" ||
+	    !clickControl("mainButt", "mouseUp", error)) {
+		if (error.message.empty())
+			error.message = "The original Alphabeter did not open with a cleared panel";
+		return false;
+	}
+	if (_runtime.global("timerOn") != "0") {
+		error.message = "The original Alphabeter accepted the empty panel";
+		return false;
+	}
+	const auto checkTimer = [&](const char *name) {
+		const Common::String handle = _runtime.global("pendMssg");
+		uint matching = 0;
+		bool ownsTimer = false;
+		for (const PendingMessage &pending : _pending) {
+			if (pending.message.equalsIgnoreCase("driveTimer1") ||
+			    pending.message.equalsIgnoreCase("driveTimer2")) {
+				++matching;
+				ownsTimer = pending.message.equalsIgnoreCase(name) &&
+				            handle == Common::String::format("%u", pending.id);
+			}
+		}
+		if (matching == 1 && ownsTimer)
+			return true;
+		error.message = "Alphabeter did not replace its previous timer";
+		return false;
+	};
+	if (!followHotspots({"butt1", "lit3", "mainButt"}, "alphabeter interact", error) || !checkTimer("driveTimer1") ||
+	    !followHotspots({"up"}, "alphabeter up", error) || !checkTimer("driveTimer2") ||
+	    !followHotspots({"down"}, "alphabeter interact", error) || !checkTimer("driveTimer1") ||
+	    !followHotspots({"up"}, "alphabeter up", error) || !checkTimer("driveTimer2") ||
+	    !verifySaveRoundtrip(14, "alphabeter up", error, false) || !checkTimer("driveTimer2"))
+		return false;
+	uint script;
+	Common::String screen;
+	uint drawn;
+	if (_runtime.global("alphaComb") != "101000" || _runtime.global("timerOn") != "1" ||
+	    !scriptId(_currentStack->cards[_currentCard].object, script) ||
+	    !getProperty(script, "filename of image \"screen\"", screen) || !screen.hasSuffixIgnoreCase("/a101000.jpg") ||
+	    !compose(frame, projector, drawn, error)) {
+		if (error.message.empty())
+			error.message = "The original Alphabeter did not show the chosen symbol";
+		return false;
+	}
+	for (uint tick = 0; tick < 720 && _runtime.global("timerOn") == "1"; tick += 10) {
+		if (!waitTicks(10) || !deliverPending()) {
+			error = _eventError;
+			return false;
+		}
+	}
+	if (_runtime.global("timerOn") != "0" || _runtime.global("alphaComb") != "000000" ||
+	    !getProperty(script, "filename of image \"screen\"", screen) || !screen.empty()) {
+		error.message = "The original Alphabeter timer did not clear the symbol and panel";
+		return false;
+	}
+	debug(1, "Alida: original Alphabeter rejected an empty panel, decoded a symbol and reset by timer");
+	debug(1, "Alida: switching views cancelled and replaced the original Alphabeter timer");
+	return followHotspots({"down"}, "alphabeter interact", error);
 }
 
 bool BootstrapHost::verifyTurretMarbles(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
@@ -3702,8 +4090,45 @@ bool BootstrapHost::verifyJackAndLift(Graphics::ManagedSurface &frame, Common::S
 
 	if (!followHotspots({"forward"}, "mangrovesJackDoorFirst", error) ||
 	    !clickControl("handle", "mouseUp", error) ||
-	    !followHotspots({"forward", "forward"}, "mangrovesWalkFirst", error) ||
-	    !followHotspots({"right", "forward", "forward"}, "mangrovesHut4", error))
+	    !followHotspots({"forward", "forward"}, "mangrovesWalkFirst", error))
+		return false;
+	uint32 previousBirdTimer = 0;
+	for (const PendingMessage &pending : _pending) {
+		if (pending.message.equalsIgnoreCase("birdMagpie"))
+			previousBirdTimer = pending.id;
+	}
+	if (!waitTicks(61) || !deliverPending()) {
+		error = _eventError;
+		return false;
+	}
+	bool birdTimerRescheduled = false;
+	for (const PendingMessage &pending : _pending) {
+		if (pending.message.equalsIgnoreCase("birdMagpie") && pending.id != previousBirdTimer)
+			birdTimerRescheduled = true;
+	}
+	if (!birdTimerRescheduled) {
+		error.message = "The original magpie timer did not reschedule on the Mangroves walkway";
+		return false;
+	}
+	debug(1, "Alida: the original birdMagpie timer ran and rescheduled on the Mangroves walkway");
+	if (ConfMan.hasKey("alida_mangroves_transition")) {
+		if (!followHotspots({"forward", "forward", "right", "right"}, "mangrovesEntrySecond", error) ||
+		    !followHotspots({"forward"}, "mangrovesEntryThird", error))
+			return false;
+		bool waterPlaying = false;
+		for (const Common::SharedPtr<PlayerPlayback> &player : _players) {
+			const ControlRecord &control = player->control();
+			if (control.playing && control.mediaPath.hasSuffixIgnoreCase("mangrovesEntryThird3 wani.mov"))
+				waterPlaying = true;
+		}
+		if (!waterPlaying || _eatSkipRelease) {
+			error.message = "The original animated Mangrove scene did not resume after the custom walk";
+			return false;
+		}
+		debug(1, "Alida: reached the third original Mangrove walkway with its water animation and input restored");
+		return true;
+	}
+	if (!followHotspots({"right", "forward", "forward"}, "mangrovesHut4", error))
 		return false;
 	return verifyMangroveTables(frame, projector, error);
 }
@@ -3737,6 +4162,59 @@ bool BootstrapHost::verifyLogbook(ScriptError &error) {
 	return true;
 }
 
+bool BootstrapHost::verifyMangroveDoorView(uint hut, Graphics::ManagedSurface &frame,
+                                          Common::SeekableReadStream &projector, ScriptError &error) {
+	const Common::String card = Common::String::format("mangrovesHut%u", hut);
+	uint drawn;
+	if (!waitTicks(5) || !compose(frame, projector, drawn, error))
+		return false;
+	const Common::String movie = card + "-2 wani.mov";
+	const Graphics::Surface *water = nullptr;
+	for (const Common::SharedPtr<PlayerPlayback> &player : _players) {
+		if (player->control().playing && player->control().mediaPath.hasSuffixIgnoreCase(movie))
+			water = player->frame();
+	}
+	if (!water) {
+		error.message = "The Mangrove walkway animation was not playing beside the hut";
+		return false;
+	}
+	// Check real composed pixels where the previous scaling doubled the rail and its shadows.
+	const int top = hut == 1 ? 234 : 241;
+	const Common::Point samples[] = {{16, 22}, {132, 75}, {330, 123}, {445, 178}};
+	for (const Common::Point &sample : samples) {
+		byte r, g, b, actualR, actualG, actualB;
+		water->format.colorToRGB(water->getPixel(sample.x, sample.y), r, g, b);
+		frame.format.colorToRGB(frame.getPixel(123 + sample.x, top + sample.y), actualR, actualG, actualB);
+		if (r != actualR || g != actualG || b != actualB) {
+			error.message = "The Mangrove walkway movie was not aligned with the panorama";
+			return false;
+		}
+	}
+	debug(1, "Alida: rendered the Mangrove hut %u walkway animation at its original pixel positions", hut);
+	if (!followHotspots({"right", "right"}, card.c_str(), error))
+		return false;
+	if (!waitTicks(5) || !compose(frame, projector, drawn, error))
+		return false;
+	if (_runtime.global("spun") != "4" || drawn < 2) {
+		error.message = "The original animated Mangrove walkway was not visible before turning to the door";
+		return false;
+	}
+	if (!followHotspots({"right"}, card.c_str(), error) || !compose(frame, projector, drawn, error))
+		return false;
+
+	Selector background;
+	background.kind = "image";
+	background.key = "rct";
+	const int index = findControl(*_currentStack, _currentCard, -1, background);
+	const Common::String door = card + "-1.jpg";
+	if (index < 0 || !_currentStack->controls[index].mediaPath.hasSuffixIgnoreCase(door) || drawn != 1) {
+		error.message = "A stopped walkway animation still covered the original Mangrove hut door";
+		return false;
+	}
+	debug(1, "Alida: turning from the animated walkway to Mangrove hut %u left only the original door background", hut);
+	return true;
+}
+
 bool BootstrapHost::verifyMangroveTables(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector, ScriptError &error) {
 	struct Table {
 		uint hut;
@@ -3752,7 +4230,13 @@ bool BootstrapHost::verifyMangroveTables(Graphics::ManagedSurface &frame, Common
 	};
 	for (const Table &table : tables) {
 		const Common::String hut = Common::String::format("hut%u", table.hut);
-		if (!followHotspots({"left", "doorHandle"}, (hut + "Entry").c_str(), error))
+		if (table.hut == 4 || table.hut == 1) {
+			if (!verifyMangroveDoorView(table.hut, frame, projector, error))
+				return false;
+		} else if (!clickControl("left", "mouseUp", error)) {
+			return false;
+		}
+		if (!followHotspots({"doorHandle"}, (hut + "Entry").c_str(), error))
 			return false;
 		if (!(table.hut == 3 ? verifyLogbook(error) : clickControl("left", "mouseUp", error)))
 			return false;
@@ -3891,10 +4375,128 @@ bool BootstrapHost::verifyPrisonClues(Graphics::ManagedSurface &frame, Common::S
 	return true;
 }
 
+bool BootstrapHost::verifyWharfView(Graphics::ManagedSurface &frame, Common::SeekableReadStream &projector,
+                                    ScriptError &error) {
+	uint drawn;
+	if (!compose(frame, projector, drawn, error))
+		return false;
+	Selector background;
+	background.kind = "image";
+	background.key = "rct";
+	const int index = findControl(*_currentStack, _currentCard, -1, background);
+	const Image::ImageDecoder *still = index < 0 ? nullptr : loadImage(_currentStack->controls[index], projector);
+	if (!still) {
+		error.message = "Cannot find the original opening wharf panorama";
+		return false;
+	}
+	const Graphics::Surface &source = *still->getSurface();
+	// The water player starts at (36, 220). Sky and pillars must come from the still.
+	const Common::Point samples[] = {{20, 70}, {100, 100}, {320, 100}, {525, 140}, {620, 160}};
+	for (const Common::Point &point : samples) {
+		byte r, g, b, actualR, actualG, actualB;
+		source.format.colorToRGB(source.getPixel(point.x, point.y), r, g, b);
+		frame.format.colorToRGB(frame.getPixel(point.x, point.y), actualR, actualG, actualB);
+		if (r != actualR || g != actualG || b != actualB) {
+			error.message = Common::String::format("The opening wharf panorama was covered at %d,%d", point.x, point.y);
+			return false;
+		}
+	}
+	int target;
+	if (!findHotspot("left", target, _pointerPosition, error) || !pointerMessage(target, "mouseEnter", error))
+		return false;
+	presentFrame(frame);
+	Image::PNGDecoder hand;
+	Common::Point hotspot;
+	if (!CursorMan.isVisible() || cursorSelection() != "1009" || !readCursor(projector, hand, hotspot)) {
+		error.message = "The original left-turn cursor was not restored after the opening movie";
+		return false;
+	}
+	debug(1, "Alida: opening wharf shows the original sky and pillars with a visible left-turn cursor");
+	return true;
+}
+
+bool BootstrapHost::openingPictureMatches(const Graphics::ManagedSurface &frame) const {
+	if (activeCard() != "opening black")
+		return false;
+	for (const Common::SharedPtr<PlayerPlayback> &player : _players) {
+		const ControlRecord &control = player->control();
+		const Graphics::Surface *picture = player->frame();
+		if (!control.playing || !picture || !control.object.name.equalsIgnoreCase("tempMovie"))
+			continue;
+		const Common::Rect &rect = control.object.bounds;
+		if (rect.left || rect.top || rect.width() != picture->w || rect.height() != picture->h ||
+		    rect.width() > frame.w || rect.height() > frame.h)
+			return false;
+
+		uint coloredSamples = 0;
+		for (int y = 16; y < picture->h; y += 24) {
+			for (int x = 16; x < picture->w; x += 24) {
+				byte r, g, b, composedR, composedG, composedB;
+				picture->format.colorToRGB(picture->getPixel(x, y), r, g, b);
+				frame.format.colorToRGB(frame.getPixel(x, y), composedR, composedG, composedB);
+				if (r != composedR || g != composedG || b != composedB)
+					return false;
+				if (r > 16 || g > 16 || b > 16)
+					++coloredSamples;
+			}
+		}
+		if (coloredSamples < 32)
+			return false;
+		if (_runtime.global("subTits") == "E")
+			return true;
+		// Localized opening captions are drawn in the strip below the movie.
+		for (int y = rect.bottom; y < frame.h; ++y) {
+			for (int x = frame.w / 4; x < frame.w * 3 / 4; x += 2) {
+				byte r, g, b;
+				frame.format.colorToRGB(frame.getPixel(x, y), r, g, b);
+				if (r >= 192 && g >= 192 && b >= 192)
+					return true;
+			}
+		}
+		return false;
+	}
+	return false;
+}
+
+void BootstrapHost::updateCursor() {
+	const Common::String selection = cursorSelection();
+	const bool visible = !selection.equalsIgnoreCase("none");
+	if (_cursor->changeRequested(selection) && visible) {
+		if (!_cursorImages.contains(selection)) {
+			Common::SharedPtr<CursorImage> cursor(new CursorImage);
+			if (!readCursor(*_displayProjector, cursor->image, cursor->hotspot))
+				cursor.reset();
+			_cursorImages[selection] = cursor;
+		}
+		const Common::SharedPtr<CursorImage> &cursor = _cursorImages.getVal(selection);
+		if (cursor) {
+			// Use the original cursor pixels at window size, independent of the scene scaler.
+			CursorMan.replaceCursor(*cursor->image.getSurface(), cursor->hotspot.x, cursor->hotspot.y, 0, nullptr, 0, 0);
+		} else {
+			CursorMan.setDefaultArrowCursor();
+		}
+	}
+	if (CursorMan.isVisible() != visible)
+		CursorMan.showMouse(visible);
+}
+
+void BootstrapHost::presentCursor() {
+	if (_present && !_quit) {
+		updateCursor();
+		_system.updateScreen();
+	}
+}
+
 void BootstrapHost::presentFrame(const Graphics::ManagedSurface &frame) {
+	if (_present)
+		updateCursor();
+	if (_checkOpeningPicture && !_verifiedOpeningPicture && (!_present || !CursorMan.isVisible()) &&
+	    openingPictureMatches(frame)) {
+		_verifiedOpeningPicture = true;
+		debug(1, "Alida: composed visible opening movie pixels from the decoded DVD frame (%s)", _runtime.global("subTits") == "E" ? "English" : "with subtitles");
+	}
 	if (!_present)
 		return;
-	CursorMan.showMouse(!_settings.getValOrDefault("cursor").equalsIgnoreCase("none"));
 	_system.copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 	_system.updateScreen();
 }
@@ -3987,7 +4589,7 @@ bool BootstrapHost::refreshFrame(ScriptError &error) {
 	if (_settings.getValOrDefault("lockScreen").equalsIgnoreCase("true")) {
 		// Keep the active movie separate from the locked card background.
 		Common::Array<uint> order;
-		visibleControls(order, -1);
+		visibleControls(order, -1, true);
 		bool drewVideo = false;
 		const ControlRecord *caption = nullptr;
 		for (uint index : order) {
@@ -4020,10 +4622,22 @@ bool BootstrapHost::refreshFrame(ScriptError &error) {
 	return true;
 }
 
+void BootstrapHost::initDisplay(uint width, uint height, const Graphics::PixelFormat &format) {
+	initGraphics(width, height, &format);
+	const OSystem::Feature filtering = OSystem::kFeatureFilteringMode;
+	// Smooth fractional enlargement of the DVD backgrounds and movies by default.
+	if (!ConfMan.hasKey("filtering") && _system.hasFeature(filtering) && !_system.getFeatureState(filtering)) {
+		_system.beginGFXTransaction();
+		_system.setFeatureState(filtering, true);
+		_system.endGFXTransaction();
+	}
+	debug(1, "Alida: display filtering %s", _system.getFeatureState(filtering) ? "enabled" : "disabled");
+}
+
 bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &error) {
 	const Graphics::PixelFormat desired = Graphics::PixelFormat::createFormatRGBA32();
 	const Common::Rect &stackBounds = _currentStack->header.object.bounds;
-	initGraphics(stackBounds.width(), stackBounds.height(), &desired);
+	initDisplay(stackBounds.width(), stackBounds.height(), desired);
 	Graphics::ManagedSurface frame(stackBounds.width(), stackBounds.height(), _system.getScreenFormat());
 	_frame = &frame;
 	_displayProjector = &projector;
@@ -4031,13 +4645,8 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 	uint drawn;
 	if (!compose(frame, projector, drawn, error))
 		return false;
-	_system.copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
-	CursorScope cursor;
-	Image::PNGDecoder cursorImage;
-	Common::Point hotspot;
-	if (readCursor(projector, cursorImage, hotspot))
-		cursor.select(*cursorImage.getSurface(), hotspot);
-	_system.updateScreen();
+	_cursor.reset(new CursorScope());
+	presentFrame(frame);
 
 	Common::EventManager *events = _system.getEventManager();
 	_pointerPosition = events->getMousePos();
@@ -4051,6 +4660,7 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 			return false;
 		}
 		dirty = _dispatchedPending || dirty;
+		bool pointerMoved = false;
 		while (nextEvent(event)) {
 			if (event.type == Common::EVENT_QUIT || event.type == Common::EVENT_RETURN_TO_LAUNCHER)
 				return true;
@@ -4060,7 +4670,12 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 
 			const StackData *beforeStack = _currentStack;
 			const uint beforeCard = _currentCard;
+			pointerMoved = pointerMoved || event.type == Common::EVENT_MOUSEMOVE || _pointerPosition != event.mouse;
 			_pointerPosition = event.mouse;
+			if (consumeMovieClick(event)) {
+				dirty = true;
+				continue;
+			}
 			const int target = hitControl(_pointerPosition);
 			if (event.type == Common::EVENT_LBUTTONDOWN && target >= 0 && isMenuButton(_currentStack->controls[target])) {
 				if (!openMenu(target, error))
@@ -4096,10 +4711,10 @@ bool BootstrapHost::play(Common::SeekableReadStream &projector, ScriptError &err
 		if (dirty && !_settings.getValOrDefault("lockScreen").equalsIgnoreCase("true")) {
 			if (!compose(frame, projector, drawn, error))
 				return false;
-			if (readCursor(projector, cursorImage, hotspot))
-				cursor.select(*cursorImage.getSurface(), hotspot);
-			_system.copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
-			_system.updateScreen();
+			presentFrame(frame);
+		} else if (pointerMoved) {
+			// The backend tracks the position even when the pointer stays in one hotspot.
+			presentCursor();
 		}
 		_system.delayMillis(10);
 	}
@@ -4135,8 +4750,9 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 			const bool verifyBud = debugChannelSet(-1, kDebugVerifyBud);
 			const bool verifyMenus = debugChannelSet(-1, kDebugVerifyMenus);
 			const bool verifyVaultFinales = debugChannelSet(-1, kDebugVerifyVaultFinales);
+			const bool verifyAlphabeter = debugChannelSet(-1, kDebugVerifyAlphabeter);
 			if (!verifyMoon && !verifyConal && !verifyTurret && !verifyPrison && !verifySnapshot && !verifyBud &&
-			    !verifyMenus && !verifyVaultFinales &&
+			    !verifyMenus && !verifyVaultFinales && !verifyAlphabeter &&
 			    !debugChannelSet(-1, kDebugVerifyRoute))
 				return MessageResult::Handled;
 			const Common::Rect bounds = host.stackBounds();
@@ -4147,6 +4763,8 @@ MessageResult runBootstrap(OSystem &system, const Common::FSNode &root, const Co
 				passed = host.verifyMenus(frame, projectorData, error);
 			else if (verifyVaultFinales)
 				passed = host.verifyVaultFinales(frame, projectorData, error);
+			else if (verifyAlphabeter)
+				passed = host.verifyAlphabeter(frame, projectorData, error);
 			else if (host.activeCard() == "wharfSouth" && verifySnapshot)
 				passed = host.verifyExactSave(frame, projectorData, error);
 			else if (host.activeCard() == "GibsMill-trunner" && verifyBud)

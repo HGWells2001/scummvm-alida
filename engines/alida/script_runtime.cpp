@@ -229,8 +229,10 @@ bool applyBinary(const Token &op, const Common::String &a, const Common::String 
 		return true;
 	}
 
-	double x, y;
-	const bool numeric = asNumber(a, x) && asNumber(b, y);
+	double x = 0, y = 0;
+	const bool aIsNumber = asNumber(a, x);
+	const bool bIsNumber = asNumber(b, y);
+	const bool numeric = aIsNumber && bIsNumber;
 	if (isToken(op, "is") || name == "=" || name == "<>") {
 		const bool equal = numeric ? x == y : a.equalsIgnoreCase(b);
 		out = boolString((name == "<>" || negate) ? !equal : equal);
@@ -243,7 +245,8 @@ bool applyBinary(const Token &op, const Common::String &a, const Common::String 
 		return true;
 	}
 
-	if (!numeric || (name == "/" && y == 0))
+	// Arithmetic treats an empty operand as zero.
+	if ((!aIsNumber && !a.empty()) || (!bIsNumber && !b.empty()) || (name == "/" && y == 0))
 		return false;
 	const double value = name == "+" ? x + y : name == "-" ? x - y : name == "*" ? x * y : x / y;
 	if (value < -1.0e100 || value > 1.0e100)
@@ -376,6 +379,7 @@ private:
 	Variables _local;
 	Variables _constants;
 	Variables _globalNames;
+	Common::String _commandResult;
 	Common::Array<Block> _blocks;
 	uint _resume = 0;
 };
@@ -745,8 +749,8 @@ bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &v
 			value = boolString(operand.equalsIgnoreCase("false"));
 			return true;
 		}
-		double number;
-		if (!asNumber(operand, number))
+		double number = 0;
+		if (!operand.empty() && !asNumber(operand, number))
 			return false;
 		value = Common::String::format("%.15g", token.value == "-" ? -number : number);
 		return true;
@@ -754,6 +758,10 @@ bool ScriptRuntime::Invocation::evaluate(uint first, uint end, Common::String &v
 	if (token.kind == TokenKind::Word && isToken(_tokens[first + 1], "(") && isToken(_tokens[end - 1], ")"))
 		return function(first, end, value, depth);
 
+	if (end == first + 2 && isToken(token, "the") && isToken(_tokens[first + 1], "result")) {
+		value = _commandResult;
+		return true;
+	}
 	if (end == first + 2 && isToken(token, "the") && isToken(_tokens[first + 1], "itemDelimiter")) {
 		value = _runtime._itemDelimiter;
 		return true;
@@ -1239,10 +1247,12 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 		const uint in = findToken(_tokens, to + 1, end, "in");
 		Common::String message, target, delay;
 		double ticks = 0;
+		uint32 pendingId = 0;
 		if (to < end && evaluate(first + 1, to, message) && reference(to + 1, in, target) &&
 		    (in == end || (evaluate(in + 1, end, delay) && asNumber(delay, ticks))) &&
 		    ticks >= 0 && ticks <= 86400 * 60 &&
-		    _runtime._host.sendMessage(_path[_pathIndex], target, message, (uint)ticks)) {
+		    _runtime._host.sendMessage(_path[_pathIndex], target, message, (uint)ticks, pendingId)) {
+			_commandResult = pendingId ? Common::String::format("%u", pendingId) : Common::String();
 			return Flow::Continue;
 		}
 		fail("Unsupported send target or message", command.offset);
@@ -1251,7 +1261,11 @@ ScriptRuntime::Invocation::Flow ScriptRuntime::Invocation::statement(uint first,
 
 	if (isToken(command, "wait")) {
 		if (first + 1 < end && isToken(_tokens[first + 1], "until")) {
+			Common::String expression;
+			reference(first + 2, end, expression);
 			for (;;) {
+				if (_runtime._host.bypassWaitUntil(expression))
+					return Flow::Continue;
 				bool selected;
 				if (!condition(first + 2, end, selected))
 					break;

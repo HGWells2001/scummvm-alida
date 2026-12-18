@@ -54,8 +54,9 @@ public:
 	virtual bool callFunction(uint script, const Common::String &name, const Common::Array<Common::String> &arguments,
 	                          Common::String &value) { return false; }
 	virtual bool sendMessage(uint script, const Common::String &target, const Common::String &message,
-	                         uint ticks) { return false; }
+	                         uint ticks, uint32 &pendingId) { return false; }
 	virtual bool waitTicks(uint ticks) { return false; }
+	virtual bool bypassWaitUntil(const Common::String &condition) const { return false; }
 	virtual bool runCommand(uint script, const Common::String &name, const Common::Array<Common::String> &arguments) = 0;
 };
 
